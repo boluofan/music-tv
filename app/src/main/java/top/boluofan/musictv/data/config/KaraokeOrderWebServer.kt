@@ -1,5 +1,7 @@
 package top.boluofan.musictv.data.config
 
+import top.boluofan.musictv.ui.components.ScanPageHtml
+
 import android.util.Log
 import com.google.gson.Gson
 import fi.iki.elonen.NanoHTTPD
@@ -157,53 +159,7 @@ class KaraokeOrderWebServer(
         )
 
         // 页面样式与 ConfigWebServer 一致：浅色/深色自适应的 iOS 分组列表
-        private val PAGE = """
-            <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-            <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
-            <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-            <title>菠萝音乐 · 扫码点歌</title>
-            <style>
-            :root{--bg:#f2f2f7;--card:#fff;--label:#000;--secondary:rgba(60,60,67,.6);
-            --tertiary:rgba(60,60,67,.3);--sep:rgba(60,60,67,.18);--tint:#007aff;
-            --fill:rgba(118,118,128,.12);--danger:#ff3b30}
-            @media (prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--label:#fff;
-            --secondary:rgba(235,235,245,.6);--tertiary:rgba(235,235,245,.3);--sep:rgba(84,84,88,.6);
-            --tint:#0a84ff;--fill:rgba(118,118,128,.24);--danger:#ff453a}}
-            *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-            html{-webkit-text-size-adjust:100%}
-            body{margin:0;background:var(--bg);color:var(--label);
-            font:17px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","HarmonyOS Sans SC",system-ui,sans-serif}
-            button,input,select{font:inherit;color:inherit}
-            [hidden]{display:none!important}
-            main{max-width:720px;margin:0 auto;padding:env(safe-area-inset-top) 16px calc(env(safe-area-inset-bottom) + 32px)}
-            header{padding:28px 4px 4px}
-            header h1{font-size:34px;font-weight:700;letter-spacing:-.02em;margin:0}
-            header p{margin:2px 0 0;color:var(--secondary);font-size:15px}
-            h2{font-size:13px;font-weight:400;color:var(--secondary);margin:24px 16px 7px}
-            .foot{color:var(--secondary);font-size:13px;margin:7px 16px 0}
-            .foot.err{color:var(--danger)}
-            .list{background:var(--card);border-radius:12px;overflow:hidden}
-            .item{position:relative;display:flex;align-items:center;gap:12px;width:100%;min-height:48px;
-            padding:11px 16px;border:0;background:none;text-align:left;text-decoration:none}
-            .item+.item::before{content:"";position:absolute;top:0;left:16px;right:0;height:.5px;background:var(--sep)}
-            .item .txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-            .item .sub{display:block;font-size:13px;color:var(--secondary);margin-top:2px;line-height:1.35;
-            overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-            .item .name{flex:none;width:64px;color:var(--label)}
-            .field input,.field select{flex:1;min-width:0;font-size:16px;background:none;border:0;outline:none;padding:0}
-            .field input::placeholder{color:var(--tertiary)}
-            .field select{appearance:none;-webkit-appearance:none;text-align:right;color:var(--tint);font-weight:600}
-            .link{appearance:none;border:0;background:none;color:var(--tint);padding:0;cursor:pointer;
-            font-size:15px;font-weight:600;white-space:nowrap}
-            .link.danger{color:var(--danger)}
-            .btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:14px;border:0;
-            border-radius:12px;background:var(--tint);color:#fff;font-weight:600;text-decoration:none;cursor:pointer;margin-top:12px}
-            .btn:active{opacity:.8}
-            .actions{display:flex;gap:14px;flex:none}
-            @media (hover:hover) and (pointer:fine){label.item:hover{background:var(--fill)}}
-            @media (min-width:900px){main{max-width:1000px;padding-left:40px;padding-right:40px}}
-            </style></head><body>
+        private val PAGE = ScanPageHtml.page("菠萝音乐 · 扫码点歌", """
             <main>
             <header><h1>菠萝音乐</h1><p>扫码点歌 · 电视端进入 K 歌模式后可点歌</p></header>
             <section>
@@ -320,7 +276,7 @@ class KaraokeOrderWebServer(
             setInterval(function(){loadOrder();},5000);
             loadOrder();
             </script>
-            </body></html>
-        """.trimIndent()
+            
+        """.trimIndent())
     }
 }
