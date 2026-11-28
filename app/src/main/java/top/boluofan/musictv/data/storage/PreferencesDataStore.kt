@@ -66,8 +66,12 @@ class PreferencesDataStore @Inject constructor(
     val fontSizeScale: Flow<Int> = context.dataStore.data.map { it[FONT_SIZE_SCALE] ?: 1 }
     // 歌词字号（sp），范围 20-48，默认 30
     val lyricFontSize: Flow<Int> = context.dataStore.data.map { it[LYRIC_FONT_SIZE] ?: 30 }
+    // 播放器皮肤：0=海报，1=经典大屏
+    val playerSkin: Flow<Int> = context.dataStore.data.map { it[PLAYER_SKIN] ?: 0 }
     // 使用系统键盘输入（默认 false：使用内置遥控器屏幕键盘）
     val useSystemKeyboard: Flow<Boolean> = context.dataStore.data.map { it[USE_SYSTEM_KEYBOARD] ?: false }
+    // GitHub 加速源前缀，空串 = 直连（用户配置优先于内置代理池）
+    val githubProxy: Flow<String> = context.dataStore.data.map { it[GITHUB_PROXY] ?: "" }
 
     suspend fun setFontSizeScale(scale: Int) {
         context.dataStore.edit { it[FONT_SIZE_SCALE] = scale }
@@ -77,8 +81,16 @@ class PreferencesDataStore @Inject constructor(
         context.dataStore.edit { it[LYRIC_FONT_SIZE] = size }
     }
 
+    suspend fun setPlayerSkin(ordinal: Int) {
+        context.dataStore.edit { it[PLAYER_SKIN] = ordinal }
+    }
+
     suspend fun setUseSystemKeyboard(enabled: Boolean) {
         context.dataStore.edit { it[USE_SYSTEM_KEYBOARD] = enabled }
+    }
+
+    suspend fun setGithubProxy(proxy: String) {
+        context.dataStore.edit { it[GITHUB_PROXY] = proxy }
     }
 
     suspend fun setThemeMode(mode: Int) {
@@ -258,6 +270,8 @@ class PreferencesDataStore @Inject constructor(
         private val PASSWORD = stringPreferencesKey("password")
         val FONT_SIZE_SCALE = intPreferencesKey("font_size_scale")
         val LYRIC_FONT_SIZE = intPreferencesKey("lyric_font_size")
+        val PLAYER_SKIN = intPreferencesKey("player_skin")
         val USE_SYSTEM_KEYBOARD = booleanPreferencesKey("use_system_keyboard")
+        private val GITHUB_PROXY = stringPreferencesKey("github_proxy")
     }
 }

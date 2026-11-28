@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -165,6 +166,9 @@ fun ControlBar(
     onRefreshLyrics: () -> Unit = {},
     onToggleSound: (() -> Unit)? = null,
     onEnterKaraokeMode: () -> Unit = {},
+    onCycleSkin: () -> Unit = {},
+    showSkinButton: Boolean = false,
+    currentSkin: PlayerSkin = PlayerSkin.POSTER,
     soundButtonFocusRequester: FocusRequester? = null,
     micButtonFocusRequester: FocusRequester? = null,
     isLyricRefreshing: Boolean = false,
@@ -250,6 +254,13 @@ fun ControlBar(
             )
             TransportButton(Icons.AutoMirrored.Rounded.QueueMusic, "播放队列", onToggleQueue)
             TransportButton(Icons.Rounded.Mic, "K 歌模式", onEnterKaraokeMode, focusRequester = micButtonFocusRequester)
+            if (showSkinButton) {
+                TransportButton(
+                    Icons.Rounded.Style,
+                    if (currentSkin == PlayerSkin.CLASSIC) "切换皮肤（当前：经典大屏）" else "切换皮肤（当前：海报）",
+                    onCycleSkin
+                )
+            }
             if (onToggleSound != null) {
                 TransportButton(
                     Icons.Rounded.GraphicEq,

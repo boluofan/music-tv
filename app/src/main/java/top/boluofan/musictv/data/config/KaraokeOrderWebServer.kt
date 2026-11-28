@@ -12,7 +12,7 @@ import top.boluofan.musictv.data.model.MusicInfo
  * - 端口 9089（与 music-tv 现有 ConfigWebServer 8089/9090 错开，启动失败扫描 9080-9099）
  * - 入口点歌：扫码后由 PlayerViewModel 启动；退出 K 歌时停服，二维码随 URL 失效而消失
  *
- * HTML/JS/样式照搬 songloft-tv 端 ConfigWebServer.kt:280-510 段，只改平台下拉框适配 music-tv 5 个平台。
+ * 页面样式与 ConfigWebServer 保持一致（浅色/深色自适应的 iOS 分组列表风格）。
  */
 class KaraokeOrderWebServer(
     port: Int,
@@ -156,112 +156,136 @@ class KaraokeOrderWebServer(
             "mg" to "小蜜"
         )
 
-        // HTML 模板：5 个平台下拉 + 搜索框 + 候选列表 + 当前 K 歌歌单
-        // 样式/JS 结构对齐 songloft-tv ConfigWebServer.kt order 段；仅增加 source 选择
+        // 页面样式与 ConfigWebServer 一致：浅色/深色自适应的 iOS 分组列表
         private val PAGE = """
             <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>菠萝音乐 - 扫码点歌</title>
+            <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+            <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+            <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+            <title>菠萝音乐 · 扫码点歌</title>
             <style>
-            body{font-family:-apple-system,sans-serif;background:#0f172a;color:#eee;margin:0;padding:24px}
-            h2{color:#38bdf8;text-align:center;margin:0 0 16px}
-            label{display:block;margin:14px 0 6px;font-size:14px;color:#94a3b8}
-            select,input{width:100%;box-sizing:border-box;padding:12px;font-size:16px;
-            border:1px solid #334155;border-radius:8px;background:#1e293b;color:#eee}
-            button.submit{width:100%;margin-top:20px;padding:14px;font-size:16px;font-weight:bold;
-            border:none;border-radius:8px;background:#38bdf8;color:#0f172a}
-            #orderSearchStatus{margin-top:14px;font-size:14px;text-align:center;color:#38bdf8;min-height:20px}
-            .order-sep{margin:24px 0 12px;padding-top:14px;border-top:1px solid #334155;
-            font-size:14px;color:#38bdf8;text-align:center}
-            #orderResults .row,#orderQueue .row{display:flex;align-items:center;justify-content:space-between;
-            padding:12px;margin-bottom:8px;font-size:14px;border:1px solid #334155;border-radius:8px;
-            background:#1e293b;color:#eee;text-decoration:none;gap:8px}
-            #orderResults .row .meta,#orderQueue .row .meta{flex:1;min-width:0;
+            :root{--bg:#f2f2f7;--card:#fff;--label:#000;--secondary:rgba(60,60,67,.6);
+            --tertiary:rgba(60,60,67,.3);--sep:rgba(60,60,67,.18);--tint:#007aff;
+            --fill:rgba(118,118,128,.12);--danger:#ff3b30}
+            @media (prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--label:#fff;
+            --secondary:rgba(235,235,245,.6);--tertiary:rgba(235,235,245,.3);--sep:rgba(84,84,88,.6);
+            --tint:#0a84ff;--fill:rgba(118,118,128,.24);--danger:#ff453a}}
+            *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+            html{-webkit-text-size-adjust:100%}
+            body{margin:0;background:var(--bg);color:var(--label);
+            font:17px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","HarmonyOS Sans SC",system-ui,sans-serif}
+            button,input,select{font:inherit;color:inherit}
+            [hidden]{display:none!important}
+            main{max-width:720px;margin:0 auto;padding:env(safe-area-inset-top) 16px calc(env(safe-area-inset-bottom) + 32px)}
+            header{padding:28px 4px 4px}
+            header h1{font-size:34px;font-weight:700;letter-spacing:-.02em;margin:0}
+            header p{margin:2px 0 0;color:var(--secondary);font-size:15px}
+            h2{font-size:13px;font-weight:400;color:var(--secondary);margin:24px 16px 7px}
+            .foot{color:var(--secondary);font-size:13px;margin:7px 16px 0}
+            .foot.err{color:var(--danger)}
+            .list{background:var(--card);border-radius:12px;overflow:hidden}
+            .item{position:relative;display:flex;align-items:center;gap:12px;width:100%;min-height:48px;
+            padding:11px 16px;border:0;background:none;text-align:left;text-decoration:none}
+            .item+.item::before{content:"";position:absolute;top:0;left:16px;right:0;height:.5px;background:var(--sep)}
+            .item .txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+            .item .sub{display:block;font-size:13px;color:var(--secondary);margin-top:2px;line-height:1.35;
             overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-            #orderResults .row .meta .src,#orderQueue .row .meta .src{color:#64748b;font-size:12px;margin-left:6px}
-            .act{padding:8px 12px;margin-left:6px;font-size:13px;border:none;border-radius:6px;
-            background:#38bdf8;color:#0f172a;cursor:pointer}
-            .act.play{background:#0ea5e9;color:#0f172a}
-            .act.del{background:#7f1d1d;color:#fff}
-            .cur{color:#38bdf8;font-size:13px;white-space:nowrap;margin-left:6px}
+            .item .name{flex:none;width:64px;color:var(--label)}
+            .field input,.field select{flex:1;min-width:0;font-size:16px;background:none;border:0;outline:none;padding:0}
+            .field input::placeholder{color:var(--tertiary)}
+            .field select{appearance:none;-webkit-appearance:none;text-align:right;color:var(--tint);font-weight:600}
+            .link{appearance:none;border:0;background:none;color:var(--tint);padding:0;cursor:pointer;
+            font-size:15px;font-weight:600;white-space:nowrap}
+            .link.danger{color:var(--danger)}
+            .btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:14px;border:0;
+            border-radius:12px;background:var(--tint);color:#fff;font-weight:600;text-decoration:none;cursor:pointer;margin-top:12px}
+            .btn:active{opacity:.8}
+            .actions{display:flex;gap:14px;flex:none}
+            @media (hover:hover) and (pointer:fine){label.item:hover{background:var(--fill)}}
+            @media (min-width:900px){main{max-width:1000px;padding-left:40px;padding-right:40px}}
             </style></head><body>
-            <h2>菠萝音乐 · 扫码点歌</h2>
-            <form id="orderSearchForm">
-              <label>平台</label>
-              <select id="orderSource" name="source">
-                ${SOURCE_NAMES.entries.joinToString("") { (code, name) ->
-                    """<option value="$code">$name（$code）</option>"""
-                }}
-              </select>
-              <label>搜索歌曲</label>
-              <input name="keyword" id="orderKeyword" type="text" placeholder="输入歌曲、歌手或专辑" required>
-              <button class="submit" type="submit">搜索</button>
-            </form>
-            <div id="orderSearchStatus" class="order-hint"></div>
-            <div id="orderResults"></div>
-            <div class="order-sep">当前 K 歌歌单</div>
-            <div id="orderQueue"><div class="order-hint">加载中…</div></div>
+            <main>
+            <header><h1>菠萝音乐</h1><p>扫码点歌 · 电视端进入 K 歌模式后可点歌</p></header>
+            <section>
+              <h2>搜索歌曲</h2>
+              <div class="list">
+                <form id="orderSearchForm">
+                  <label class="item field"><span class="name">平台</span>
+                    <select id="orderSource" name="source">
+                      ${SOURCE_NAMES.entries.joinToString("") { (code, name) ->
+                          """<option value="$code">$name（$code）</option>"""
+                      }}
+                    </select></label>
+                  <label class="item field"><span class="name">歌曲</span><input name="keyword" id="orderKeyword" type="text" placeholder="歌曲、歌手或专辑" required></label>
+                </form>
+              </div>
+              <button class="btn" type="submit" form="orderSearchForm">搜索</button>
+              <p class="foot" id="orderSearchStatus"></p>
+              <div id="orderResults"></div>
+            </section>
+            <section>
+              <h2>当前 K 歌歌单</h2>
+              <div class="list" id="orderQueue"><div class="item"><span class="txt">加载中…</span></div></div>
+            </section>
+            </main>
             <script>
             function escHtml(t){return (t==null?'':String(t)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+            function setStatus(el,msg,ok){
+              el.textContent=msg;
+              el.className=ok===undefined?'foot':(ok?'foot':'foot err');
+            }
             document.getElementById('orderSearchForm').addEventListener('submit',function(e){
               e.preventDefault();
               var status=document.getElementById('orderSearchStatus');
               var keyword=document.getElementById('orderKeyword').value.trim();
               var source=document.getElementById('orderSource').value;
-              if(!keyword){status.textContent='请输入搜索关键字';status.style.color='#f87171';return;}
-              if(!source){status.textContent='请选择平台';status.style.color='#f87171';return;}
-              status.style.color='#38bdf8';
-              status.textContent='搜索中...';
+              if(!keyword){setStatus(status,'请输入搜索关键字',false);return;}
+              if(!source){setStatus(status,'请选择平台',false);return;}
+              setStatus(status,'搜索中...');
               fetch('/order/search',{method:'POST',
                 headers:{'Content-Type':'application/x-www-form-urlencoded'},
                 body:'keyword='+encodeURIComponent(keyword)+'&source='+encodeURIComponent(source)})
                 .then(function(r){return r.json().then(function(list){
-                  if(!Array.isArray(list)){status.textContent='搜索失败';status.style.color='#f87171';return;}
-                  status.textContent='找到 '+list.length+' 首';
+                  if(!Array.isArray(list)){setStatus(status,'搜索失败',false);return;}
+                  setStatus(status,'找到 '+list.length+' 首',true);
                   renderOrderResults(list);
                 });})
-                .catch(function(){status.textContent='搜索失败，请确认电视端在 K 歌模式';
-                  status.style.color='#f87171';});
+                .catch(function(){setStatus(status,'搜索失败，请确认电视端在 K 歌模式',false);});
             });
             function renderOrderResults(list){
               var el=document.getElementById('orderResults');
-              if(!list.length){el.innerHTML='<div class="order-hint">无结果</div>';return;}
-              el.innerHTML=list.map(function(s){
+              if(!list.length){el.innerHTML='<div class="list"><div class="item"><span class="txt">无结果</span></div></div>';return;}
+              el.innerHTML='<div class="list">'+list.map(function(s){
                 var json=JSON.stringify(s);
-                return '<div class="row"><div class="meta">'+
-                  escHtml(s.name||'')+' - '+escHtml(s.singer||'')+
-                  '<span class="src">['+escHtml(s.source||'')+']</span></div>'+
-                  '<button class="act" data-order-add="'+escHtml(json)+'">点歌</button></div>';
-              }).join('');
+                return '<div class="item"><span class="txt">'+escHtml(s.name||'')+' - '+escHtml(s.singer||'')+
+                  '<span class="sub">['+escHtml(s.source||'')+']</span></span>'+
+                  '<button class="link" data-order-add="'+escHtml(json)+'">点歌</button></div>';
+              }).join('')+'</div>';
               el.querySelectorAll('button[data-order-add]').forEach(function(btn){
-                btn.addEventListener('click',function(){
-                  orderAdd(btn.getAttribute('data-order-add'));
-                });
+                btn.addEventListener('click',function(){orderAdd(btn.getAttribute('data-order-add'));});
               });
             }
             window.orderAdd=function(songJson){
               fetch('/order/add',{method:'POST',
                 headers:{'Content-Type':'application/x-www-form-urlencoded'},
                 body:'song='+encodeURIComponent(songJson)})
-                .then(function(){loadOrder();})
-                .catch(function(){loadOrder();});
+                .then(function(){loadOrder();}).catch(function(){loadOrder();});
             };
             function loadOrder(){
               fetch('/order/queue?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(list){
                 var el=document.getElementById('orderQueue');
-                if(!list.length){el.innerHTML='<div class="order-hint">队列为空</div>';return;}
+                if(!list.length){el.innerHTML='<div class="item"><span class="txt">队列为空</span></div>';return;}
                 el.innerHTML=list.map(function(s){
                   var actions=s.current
-                    ? '<div><span class="cur">演唱中</span></div>'
-                    : '<div><button class="act" data-act="top">置顶</button>'+
-                      '<button class="act play" data-act="play">切歌</button>'+
-                      '<button class="act del" data-act="remove">删除</button></div>';
-                  return '<div class="row" data-index="'+s.index+'">'+
-                    '<div class="meta">'+escHtml(s.title)+' - '+escHtml(s.artist||'')+
-                    '<span class="src">['+escHtml(s.source||'')+']</span></div>'+
-                    actions+'</div>';
+                    ? '<span class="link">演唱中</span>'
+                    : '<span class="actions"><button class="link" data-act="top">置顶</button>'+
+                      '<button class="link" data-act="play">切歌</button>'+
+                      '<button class="link danger" data-act="remove">删除</button></span>';
+                  return '<div class="item" data-index="'+s.index+'">'+
+                    '<span class="txt">'+escHtml(s.title)+' - '+escHtml(s.artist||'')+
+                    '<span class="sub">['+escHtml(s.source||'')+']</span></span>'+actions+'</div>';
                 }).join('');
-                el.querySelectorAll('.row').forEach(function(row){
+                el.querySelectorAll('.item[data-index]').forEach(function(row){
                   var idx=row.getAttribute('data-index');
                   var top=row.querySelector('button[data-act="top"]');
                   var play=row.querySelector('button[data-act="play"]');
@@ -271,7 +295,7 @@ class KaraokeOrderWebServer(
                   if(rm)rm.addEventListener('click',function(){orderRemove(idx);});
                 });
               }).catch(function(){
-                document.getElementById('orderQueue').innerHTML='<div class="order-hint">加载失败</div>';
+                document.getElementById('orderQueue').innerHTML='<div class="item"><span class="txt">加载失败</span></div>';
               });
             }
             window.orderTop=function(index){

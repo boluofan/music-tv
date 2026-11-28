@@ -91,6 +91,7 @@ import top.boluofan.musictv.ui.playlist.PlaylistDetailScreen
 import top.boluofan.musictv.ui.search.SearchScreen
 import top.boluofan.musictv.ui.settings.SettingsScreen
 import top.boluofan.musictv.ui.theme.TvTheme
+import top.boluofan.musictv.ui.update.ProxyQrDialog
 import top.boluofan.musictv.ui.update.UpdateDialog
 import top.boluofan.musictv.ui.update.UpdateViewModel
 import javax.inject.Inject
@@ -237,6 +238,7 @@ fun TvApp(
     var showExitDialog by remember { mutableStateOf(false) }
     var showDisclaimer by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
+    var showProxyQr by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val playbackState by playerController.state.collectAsStateWithLifecycle()
@@ -277,6 +279,7 @@ fun TvApp(
     val authViewModel: AuthViewModel = hiltViewModel()
     val updateViewModel: UpdateViewModel = hiltViewModel()
     val updateState by updateViewModel.uiState.collectAsStateWithLifecycle()
+    val configUrl by authViewModel.configUrl.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { updateViewModel.autoCheckOnLaunch() }
 
     // 开机自动续播：登录完成即恢复上次队列与进度开始播放，悬浮播放器条随之出现；
@@ -305,8 +308,24 @@ fun TvApp(
         onStartDownload = updateViewModel::startDownload,
         onIgnore = updateViewModel::ignoreVersion,
         onRetryCheck = updateViewModel::manualCheck,
-        onDismiss = updateViewModel::dismiss
+        onDismiss = updateViewModel::dismiss,
+        onShowProxyConfig = {
+            authViewModel.startConfigServer()
+            showProxyQr = true
+        }
     )
+
+    if (showProxyQr) {
+        configUrl?.let { url ->
+            ProxyQrDialog(
+                url = "$url#proxy",
+                onDismiss = {
+                    showProxyQr = false
+                    authViewModel.stopConfigServer()
+                }
+            )
+        }
+    }
 
     // 「操作说明」按钮：先关闭免责声明并标记已展示，再打开帮助弹窗，返回键只会回到主界面
     if (showDisclaimer) {

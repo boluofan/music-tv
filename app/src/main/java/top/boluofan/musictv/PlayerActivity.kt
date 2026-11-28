@@ -19,14 +19,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -68,16 +66,19 @@ import dagger.hilt.android.AndroidEntryPoint
 import top.boluofan.musictv.domain.KeyMappingManager
 import top.boluofan.musictv.domain.MappingTarget
 import top.boluofan.musictv.ui.components.AdaptiveCoverBackground
-import top.boluofan.musictv.ui.components.CoverImage
 import top.boluofan.musictv.ui.components.tvFocusable
 import top.boluofan.musictv.ui.karaoke.KaraokePlayerScreen
 import top.boluofan.musictv.ui.karaoke.KaraokeQueueList
+import top.boluofan.musictv.ui.player.ClassicPlayerSkin
 import top.boluofan.musictv.ui.player.ControlBar
 import top.boluofan.musictv.ui.player.LyricsPanel
+import top.boluofan.musictv.ui.player.PlayerSkin
+import top.boluofan.musictv.ui.player.PosterPlayerSkin
 import top.boluofan.musictv.ui.player.SoundPanel
 import top.boluofan.musictv.ui.player.PlayerViewModel
 import top.boluofan.musictv.ui.player.QueueDrawer
 import top.boluofan.musictv.ui.player.TransportButton
+import top.boluofan.musictv.ui.player.rememberPlayerArtwork
 import top.boluofan.musictv.ui.theme.PlayerColors
 import top.boluofan.musictv.ui.theme.TvTheme
 import top.boluofan.musictv.util.AppText
@@ -432,74 +433,10 @@ fun PlayerScreen(
                 }
             }
         } else if (uiState.currentSong != null) {
-            AdaptiveCoverBackground(
-                url = uiState.currentSong?.picUrl,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                blurRadiusDp = 60
-            )
-            Row(modifier = Modifier.fillMaxSize()) {
-                Box(
-                    modifier = Modifier
-                        .weight(0.45f)
-                        .fillMaxHeight()
-                        .padding(48.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            modifier = Modifier
-                                .sizeIn(maxWidth = 300.dp, maxHeight = 300.dp)
-                                .aspectRatio(1f)
-                                .clip(RoundedCornerShape(54.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CoverImage(
-                                url = uiState.currentSong?.picUrl,
-                                contentDescription = uiState.currentSong?.name,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-
-                        Spacer(Modifier.height(16.dp))
-
-                        top.boluofan.musictv.util.AppText(
-                            text = uiState.currentSong?.name ?: "",
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = PlayerColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-
-                        Spacer(Modifier.height(4.dp))
-
-                        top.boluofan.musictv.util.AppText(
-                            text = uiState.currentSong?.singer ?: "",
-                            fontSize = 14.sp,
-                            color = PlayerColors.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(0.55f)
-                        .fillMaxHeight()
-                        .padding(48.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    LyricsPanel(
-                        lyrics = uiState.lyrics,
-                        currentIndex = uiState.currentLyricIndex,
-                        currentPosition = uiState.currentPosition,
-                        highlightColor = MaterialTheme.colorScheme.primary,
-                        fontSize = uiState.lyricFontSize
-                    )
-                }
+            val artwork = rememberPlayerArtwork(uiState.currentSong?.picUrl)
+            when (uiState.playerSkin) {
+                PlayerSkin.POSTER -> PosterPlayerSkin(artwork, uiState)
+                PlayerSkin.CLASSIC -> ClassicPlayerSkin(artwork, uiState)
             }
         } else {
             Box(
@@ -551,6 +488,9 @@ fun PlayerScreen(
                     onRefreshLyrics = { viewModel.refreshLyrics() },
                     onToggleSound = if (uiState.eqEnabled || uiState.sfxEnabled) ({ viewModel.toggleSoundPanel() }) else null,
                     onEnterKaraokeMode = { viewModel.enterKaraokeMode() },
+                    onCycleSkin = { viewModel.cyclePlayerSkin() },
+                    showSkinButton = !uiState.karaokeModeEnabled && !uiState.screensaverActive,
+                    currentSkin = uiState.playerSkin,
                     soundButtonFocusRequester = soundButtonFocus,
                     micButtonFocusRequester = micButtonFocus,
                     isLyricRefreshing = uiState.isLyricRefreshing,

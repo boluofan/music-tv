@@ -1,11 +1,13 @@
 package top.boluofan.musictv.ui.update
 
 import android.view.KeyEvent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +32,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -45,6 +49,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import top.boluofan.musictv.BuildConfig
 import top.boluofan.musictv.data.model.UpdateInfo
+import top.boluofan.musictv.ui.components.generateQrBitmap
 import top.boluofan.musictv.util.ApkInstaller
 import java.util.Locale
 
@@ -54,7 +59,8 @@ fun UpdateDialog(
     onStartDownload: () -> Unit,
     onIgnore: () -> Unit,
     onRetryCheck: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onShowProxyConfig: () -> Unit = {}
 ) {
     if (state == UpdateUiState.Idle) return
 
@@ -74,10 +80,10 @@ fun UpdateDialog(
                 UpdateUiState.Idle -> {}
                 UpdateUiState.Checking -> CheckingPanel()
                 UpdateUiState.UpToDate -> UpToDatePanel(onDismiss)
-                is UpdateUiState.CheckFailed -> CheckFailedPanel(state.message, onRetryCheck, onDismiss)
+                is UpdateUiState.CheckFailed -> CheckFailedPanel(state.message, onRetryCheck, onDismiss, onShowProxyConfig)
                 is UpdateUiState.UpdateAvailable -> AvailablePanel(state, onStartDownload, onIgnore, onDismiss)
                 is UpdateUiState.Downloading -> DownloadingPanel(state, onDismiss)
-                is UpdateUiState.DownloadFailed -> DownloadFailedPanel(state.message, onStartDownload, onDismiss)
+                is UpdateUiState.DownloadFailed -> DownloadFailedPanel(state.message, onStartDownload, onDismiss, onShowProxyConfig)
                 is UpdateUiState.ReadyToInstall -> ReadyToInstallPanel(state, onDismiss)
             }
         }
@@ -108,16 +114,25 @@ private fun UpToDatePanel(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun CheckFailedPanel(message: String, onRetry: () -> Unit, onDismiss: () -> Unit) {
+private fun CheckFailedPanel(
+    message: String,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+    onShowProxyConfig: () -> Unit
+) {
     val focus = remember { FocusRequester() }
     DialogTitle("检查更新失败")
     Spacer(Modifier.height(12.dp))
     DialogBody(message)
+    Spacer(Modifier.height(8.dp))
+    DialogBody("网络受限时，可扫描配置页二维码设置加速源；用户配置优先于内置代理池。")
     Spacer(Modifier.height(24.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         DialogButton("重试", onClick = onRetry, modifier = Modifier.focusRequester(focus))
         DialogButton("关闭", onClick = onDismiss)
     }
+    Spacer(Modifier.height(12.dp))
+    DialogButton("扫码配置代理源", onClick = onShowProxyConfig)
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
@@ -246,15 +261,64 @@ private fun DownloadingPanel(state: UpdateUiState.Downloading, onCancel: () -> U
 }
 
 @Composable
-private fun DownloadFailedPanel(message: String, onRetry: () -> Unit, onDismiss: () -> Unit) {
+private fun DownloadFailedPanel(
+    message: String,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+    onShowProxyConfig: () -> Unit
+) {
     val focus = remember { FocusRequester() }
     DialogTitle("下载失败")
     Spacer(Modifier.height(12.dp))
     DialogBody(message)
+    Spacer(Modifier.height(8.dp))
+    DialogBody("网络受限时，可扫描配置页二维码设置加速源；用户配置优先于内置代理池。")
     Spacer(Modifier.height(24.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         DialogButton("重试", onClick = onRetry, modifier = Modifier.focusRequester(focus))
         DialogButton("取消", onClick = onDismiss)
+    }
+    Spacer(Modifier.height(12.dp))
+    DialogButton("扫码配置代理源", onClick = onShowProxyConfig)
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+}
+
+@Composable
+fun ProxyQrDialog(url: String, onDismiss: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    val qrBitmap = remember(url) { generateQrBitmap(url) }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.45f)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color.White)
+                .padding(horizontal = 28.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(text = "扫码配置 GitHub 加速源", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+            Spacer(Modifier.height(16.dp))
+            Box(Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White)) {
+                Image(
+                    bitmap = qrBitmap.asImageBitmap(),
+                    contentDescription = "配置页二维码",
+                    modifier = Modifier.fillMaxWidth(0.7f)
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(text = url, fontSize = 13.sp, color = Color(0xFF555555))
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "手机扫码后切换到「加速源」页签，填写代理地址并保存",
+                fontSize = 13.sp,
+                color = Color(0xFF555555)
+            )
+            Spacer(Modifier.height(20.dp))
+            DialogButton("关闭", onClick = onDismiss, modifier = Modifier.focusRequester(focus))
+        }
     }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }

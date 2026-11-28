@@ -40,6 +40,9 @@ val SelectedFocusBorder = Color.White
 object PlayerColors {
     // 背景
     val Background = Color.Black
+    val BackgroundDeep = Color(0xFF0C0F0E)
+    val AmbientFallback = Color(0xFF29312F)
+    val Teal = Color(0xFF55C5A5)
     val BarBackground = Color.Black.copy(alpha = 0.8f)
     val QueueBackground = Color(0xE6111827)
 
