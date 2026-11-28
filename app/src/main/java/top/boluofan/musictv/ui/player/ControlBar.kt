@@ -175,9 +175,16 @@ fun ControlBar(
     playPauseFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier
 ) {
+    val barShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val barBrush = if (uiState.controlsPersistent) {
+        PlayerColors.PersistentBarBackgroundBrush
+    } else {
+        PlayerColors.BarBackgroundBrush
+    }
     Column(
         modifier = modifier
-            .background(PlayerColors.BarBackground)
+            .background(barBrush, barShape)
+            .border(1.dp, PlayerColors.BarBorder, barShape)
             .padding(horizontal = 48.dp, vertical = 16.dp)
     ) {
         val progress = if (uiState.duration > 0) {
