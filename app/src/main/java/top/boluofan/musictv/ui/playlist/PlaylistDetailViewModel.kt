@@ -8,10 +8,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import top.boluofan.musictv.data.api.ApiClient
+import top.boluofan.musictv.data.model.AllSongsPlaylist
 import top.boluofan.musictv.data.model.ListData
 import top.boluofan.musictv.data.model.MusicInfo
 import top.boluofan.musictv.data.model.Playlist
+import top.boluofan.musictv.data.repository.AllSongsCache
 import top.boluofan.musictv.data.repository.PlaylistCoverRepository
 import top.boluofan.musictv.data.repository.UserRepository
 import javax.inject.Inject
@@ -21,6 +24,7 @@ data class PlaylistDetailUiState(
     val songs: List<MusicInfo> = emptyList(),
     val isLoading: Boolean = true,
     val isUserList: Boolean = false,
+    val isVirtual: Boolean = false,
     val error: String? = null,
     val isPlayingListAdded: Boolean = false,
     val addToUserListLoading: Boolean = false
@@ -29,7 +33,8 @@ data class PlaylistDetailUiState(
 @HiltViewModel
 class PlaylistDetailViewModel @Inject constructor(
     private val userRepository: UserRepository,
-    private val playlistCoverRepository: PlaylistCoverRepository
+    private val playlistCoverRepository: PlaylistCoverRepository,
+    private val allSongsCache: AllSongsCache
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PlaylistDetailUiState())
@@ -51,11 +56,28 @@ class PlaylistDetailViewModel @Inject constructor(
         loadJob?.cancel()
         _uiState.value = PlaylistDetailUiState(isLoading = true)
         loadJob = viewModelScope.launch {
-            if (source == null) {
+            if (AllSongsPlaylist.isAllSongs(playlistId)) {
+                loadVirtual()
+            } else if (source == null) {
                 loadFromUserList(playlistId)
             } else {
                 loadFromServer(source, playlistId)
             }
+        }
+    }
+
+    /** 全部曲库虚拟歌单：跟随缓存进度展示已载入歌曲，不等全量即可播放 */
+    private suspend fun loadVirtual() {
+        allSongsCache.ensureLoading()
+        allSongsCache.state.collect { cache ->
+            val playlist = AllSongsPlaylist.playlist(cache.songs)
+            _uiState.value = _uiState.value.copy(
+                playlist = playlist,
+                songs = cache.songs,
+                isVirtual = true,
+                isLoading = cache.isLoading && cache.songs.isEmpty(),
+                error = cache.error
+            )
         }
     }
 

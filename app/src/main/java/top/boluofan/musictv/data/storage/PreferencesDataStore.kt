@@ -72,6 +72,10 @@ class PreferencesDataStore @Inject constructor(
     val useSystemKeyboard: Flow<Boolean> = context.dataStore.data.map { it[USE_SYSTEM_KEYBOARD] ?: false }
     // GitHub 加速源前缀，空串 = 直连（用户配置优先于内置代理池）
     val githubProxy: Flow<String> = context.dataStore.data.map { it[GITHUB_PROXY] ?: "" }
+    // 置顶歌单 id 列表（逗号分隔持久化），首页据此排序并展示角标
+    val pinnedPlaylistIds: Flow<List<String>> = context.dataStore.data.map { prefs ->
+        prefs[PINNED_PLAYLISTS]?.split(",")?.map { id -> id.trim() }?.filter { id -> id.isNotEmpty() }.orEmpty()
+    }
 
     suspend fun setFontSizeScale(scale: Int) {
         context.dataStore.edit { it[FONT_SIZE_SCALE] = scale }
@@ -87,6 +91,20 @@ class PreferencesDataStore @Inject constructor(
 
     suspend fun setUseSystemKeyboard(enabled: Boolean) {
         context.dataStore.edit { it[USE_SYSTEM_KEYBOARD] = enabled }
+    }
+
+    /** 切换歌单置顶：新置顶排最前，超过上限顶掉最早置顶的项 */
+    suspend fun togglePinnedPlaylist(playlistId: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[PINNED_PLAYLISTS]?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+            val next = if (playlistId in current) {
+                current.filterNot { it == playlistId }
+            } else {
+                (listOf(playlistId) + current.filterNot { it == playlistId }).take(MAX_PINNED_PLAYLISTS)
+            }
+            if (next.isEmpty()) prefs.remove(PINNED_PLAYLISTS)
+            else prefs[PINNED_PLAYLISTS] = next.joinToString(",")
+        }
     }
 
     suspend fun setGithubProxy(proxy: String) {
@@ -273,5 +291,7 @@ class PreferencesDataStore @Inject constructor(
         val PLAYER_SKIN = intPreferencesKey("player_skin")
         val USE_SYSTEM_KEYBOARD = booleanPreferencesKey("use_system_keyboard")
         private val GITHUB_PROXY = stringPreferencesKey("github_proxy")
+        private val PINNED_PLAYLISTS = stringPreferencesKey("pinned_playlists")
+        const val MAX_PINNED_PLAYLISTS = 6
     }
 }
