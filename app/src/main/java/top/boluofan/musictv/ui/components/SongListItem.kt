@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +54,9 @@ import androidx.compose.ui.unit.sp
 import top.boluofan.musictv.data.model.MusicInfo
 import top.boluofan.musictv.ui.navigation.LocalPlayerBarBridge
 import top.boluofan.musictv.ui.navigation.LocalMvPlaybackBridge
+import top.boluofan.musictv.ui.navigation.LocalMvQueueSongs
+import top.boluofan.musictv.ui.navigation.MvQueueEntry
+import kotlinx.coroutines.launch
 import top.boluofan.musictv.ui.mv.MvAvailabilityRepository
 
 enum class SongItemFavoriteMode {
@@ -71,7 +75,8 @@ fun SongListItem(
     isFavorite: Boolean = false,
     onFavoriteClick: () -> Unit = {},
     onAddToPlaylist: (() -> Unit)? = null,
-    showAlbumInSubtitle: Boolean = true
+    showAlbumInSubtitle: Boolean = true,
+    mvQueueSongs: List<MusicInfo> = listOf(music)
 ) {
     var rowActive by remember { mutableStateOf(false) }
     var mainFocused by remember { mutableStateOf(false) }
@@ -80,6 +85,7 @@ fun SongListItem(
     var mvFocused by remember { mutableStateOf(false) }
     var mvResult by remember(music.source, music.songId, music.mvId, music.hasMv) { mutableStateOf<top.boluofan.musictv.data.model.MvCheckResult?>(null) }
     val mvPlaybackBridge = LocalMvPlaybackBridge.current
+    val mvQueueScope = rememberCoroutineScope()
     LaunchedEffect(music.source, music.songId, music.mvId, music.hasMv) {
         mvResult = MvAvailabilityRepository.check(music)
     }
@@ -193,7 +199,16 @@ fun SongListItem(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
-                    ) { mvResult?.let { mvPlaybackBridge(music, it) } },
+                    ) {
+                        mvQueueScope.launch {
+                            val resolved = MvAvailabilityRepository.checkAll(mvQueueSongs.ifEmpty { listOf(music) })
+                            val queue = resolved.map { (song, result) -> MvQueueEntry(song, result) }
+                            val clickedIndex = resolved.indexOfFirst { (song, _) ->
+                                song.source == music.source && song.songId == music.songId
+                            }.coerceAtLeast(0)
+                            if (queue.isNotEmpty()) mvPlaybackBridge(queue, clickedIndex)
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
