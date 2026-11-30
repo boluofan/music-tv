@@ -201,6 +201,7 @@ fun AlbumDetailScreen(
                         items(uiState.songs.size) { index ->
                             SongListItem(
                                 music = uiState.songs[index],
+                                mvQueueSongs = uiState.songs,
                                 index = index,
                                 onClick = { onSongClick(uiState.songs, index) }
                             )
