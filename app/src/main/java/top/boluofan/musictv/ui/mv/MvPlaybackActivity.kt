@@ -89,16 +89,27 @@ class MvPlaybackActivity : ComponentActivity() {
             .build()
         exoPlayer = player
 
+        val ids = intent.getStringArrayListExtra(EXTRA_QUEUE_IDS).orEmpty()
+        val sources = intent.getStringArrayListExtra(EXTRA_QUEUE_SOURCES).orEmpty()
+        val names = intent.getStringArrayListExtra(EXTRA_QUEUE_NAMES).orEmpty()
+        val artists = intent.getStringArrayListExtra(EXTRA_QUEUE_ARTISTS).orEmpty()
+        val queue = if (ids.isNotEmpty() && ids.size == sources.size) {
+            ids.indices.map { index ->
+                MvQueueItem(sources[index], ids[index], names.getOrNull(index).orEmpty(), artists.getOrNull(index).orEmpty())
+            }
+        } else {
+            listOf(MvQueueItem(
+                intent.getStringExtra(EXTRA_SOURCE).orEmpty(),
+                intent.getStringExtra(EXTRA_ID).orEmpty(),
+                intent.getStringExtra(EXTRA_NAME).orEmpty(),
+                intent.getStringExtra(EXTRA_ARTIST).orEmpty()
+            ))
+        }
+        val startIndex = intent.getIntExtra(EXTRA_QUEUE_INDEX, 0).coerceIn(0, (queue.size - 1).coerceAtLeast(0))
+
         setContent {
             TvTheme {
-                MvPlaybackScreen(
-                    source = intent.getStringExtra(EXTRA_SOURCE).orEmpty(),
-                    id = intent.getStringExtra(EXTRA_ID).orEmpty(),
-                    fallbackName = intent.getStringExtra(EXTRA_NAME).orEmpty(),
-                    fallbackArtist = intent.getStringExtra(EXTRA_ARTIST).orEmpty(),
-                    player = player,
-                    onBack = { finish() }
-                )
+                MvPlaybackScreen(queue = queue, startIndex = startIndex, player = player, onBack = { finish() })
             }
         }
     }
@@ -120,19 +131,35 @@ class MvPlaybackActivity : ComponentActivity() {
         const val EXTRA_ID = "mv_id"
         const val EXTRA_NAME = "mv_name"
         const val EXTRA_ARTIST = "mv_artist"
+        const val EXTRA_QUEUE_IDS = "mv_queue_ids"
+        const val EXTRA_QUEUE_SOURCES = "mv_queue_sources"
+        const val EXTRA_QUEUE_NAMES = "mv_queue_names"
+        const val EXTRA_QUEUE_ARTISTS = "mv_queue_artists"
+        const val EXTRA_QUEUE_INDEX = "mv_queue_index"
         private const val STATE_RESUME_MUSIC = "resume_music_after_mv"
     }
 }
 
+private data class MvQueueItem(
+    val source: String,
+    val id: String,
+    val name: String,
+    val artist: String
+)
+
 @Composable
 private fun MvPlaybackScreen(
-    source: String,
-    id: String,
-    fallbackName: String,
-    fallbackArtist: String,
+    queue: List<MvQueueItem>,
+    startIndex: Int,
     player: ExoPlayer,
     onBack: () -> Unit
 ) {
+    var currentIndex by remember { mutableIntStateOf(startIndex) }
+    val currentItem = queue.getOrNull(currentIndex)
+    val source = currentItem?.source.orEmpty()
+    val id = currentItem?.id.orEmpty()
+    val fallbackName = currentItem?.name.orEmpty()
+    val fallbackArtist = currentItem?.artist.orEmpty()
     var detail by remember { mutableStateOf<MvPlayDetail?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -161,7 +188,7 @@ private fun MvPlaybackScreen(
         }
     }
 
-    DisposableEffect(player) {
+    DisposableEffect(player, currentIndex, queue.size) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
@@ -169,6 +196,8 @@ private fun MvPlaybackScreen(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     duration = player.duration.coerceAtLeast(0L)
+                } else if (playbackState == Player.STATE_ENDED && currentIndex < queue.lastIndex) {
+                    currentIndex += 1
                 }
             }
             override fun onPlayerError(playbackException: androidx.media3.common.PlaybackException) {
@@ -305,8 +334,14 @@ private fun MvPlaybackScreen(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TextButton(onClick = { if (currentIndex > 0) currentIndex -= 1 }, enabled = currentIndex > 0) {
+                        Text("上一首")
+                    }
                     Button(onClick = { if (isPlaying) player.pause() else player.play() }) {
                         Text(if (isPlaying) "暂停" else "播放")
+                    }
+                    TextButton(onClick = { if (currentIndex < queue.lastIndex) currentIndex += 1 }, enabled = currentIndex < queue.lastIndex) {
+                        Text("下一首")
                     }
                     Button(onClick = onBack) { Text("退出 MV") }
                 }
