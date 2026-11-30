@@ -27,6 +27,7 @@ data class MvCenterUiState(
     val searchMode: MvSearchMode = MvSearchMode.SONG,
     val isSearchResult: Boolean = false,
     val page: Int = 1,
+    val hasMore: Boolean = true,
     val mvs: List<DiscoverMv> = emptyList(),
     val isLoading: Boolean = false,
     val isLoadingMore: Boolean = false,
@@ -107,6 +108,7 @@ class MvCenterViewModel @Inject constructor() : ViewModel() {
                     _uiState.value = current.copy(
                         mvs = (current.mvs + items).distinctBy { "${it.source}:${it.id}" },
                         page = nextPage,
+                        hasMore = items.size >= 12,
                         isLoadingMore = false,
                         error = null
                     )
@@ -197,7 +199,7 @@ class MvCenterViewModel @Inject constructor() : ViewModel() {
     private fun loadFirstPage() {
         val state = _uiState.value
         val id = ++requestId
-        _uiState.value = state.copy(isLoading = true, isLoadingMore = false, isSearchResult = false, page = 1, mvs = emptyList(), error = null)
+        _uiState.value = state.copy(isLoading = true, isLoadingMore = false, isSearchResult = false, page = 1, hasMore = true, mvs = emptyList(), error = null)
         viewModelScope.launch {
             runCatching {
                 ApiClient.getMusicApi().getDiscoverMvs(
@@ -209,7 +211,7 @@ class MvCenterViewModel @Inject constructor() : ViewModel() {
                 ).list.orEmpty()
             }.fold(
                 onSuccess = { items ->
-                    if (id == requestId) _uiState.value = _uiState.value.copy(mvs = items.distinctBy { "${it.source}:${it.id}" }, page = 1, isLoading = false, error = null)
+                    if (id == requestId) _uiState.value = _uiState.value.copy(mvs = items.distinctBy { "${it.source}:${it.id}" }, page = 1, hasMore = items.size >= 12, isLoading = false, error = null)
                 },
                 onFailure = { error ->
                     if (id == requestId) _uiState.value = _uiState.value.copy(isLoading = false, error = error.message ?: "MV 专区加载失败")
