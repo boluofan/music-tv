@@ -5,6 +5,7 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Query
+import retrofit2.http.Streaming
 import top.boluofan.musictv.data.model.AlbumSongsResponse
 import top.boluofan.musictv.data.model.ArtistAlbumsResponse
 import top.boluofan.musictv.data.model.ArtistDetail
@@ -17,6 +18,8 @@ import top.boluofan.musictv.data.model.LoginResponse
 import top.boluofan.musictv.data.model.LyricInfo
 import top.boluofan.musictv.data.model.MusicInfo
 import top.boluofan.musictv.data.model.MusicUrlResponse
+import top.boluofan.musictv.data.model.SongMvListResponse
+import top.boluofan.musictv.data.model.MvPlayResponse
 import top.boluofan.musictv.data.model.SimpleResponse
 import top.boluofan.musictv.data.model.SongListDetailResponse
 import top.boluofan.musictv.data.model.SongListPageResponse
@@ -106,6 +109,32 @@ interface LxMusicApi {
         @Query("limit") limit: Int,
         @Query("type") type: String = "playlist"
     ): SearchEnvelope<Playlist>
+
+    /** 查询歌曲关联 MV；LXServer 支持 wy/tx/kg/kw/mg 五个平台。 */
+    @GET("mv/list")
+    suspend fun getSongMvs(
+        @Query("source") source: String,
+        @Query("songmid") songmid: String? = null,
+        @Query("name") name: String? = null,
+        @Query("singer") singer: String? = null,
+        @Query("mvId") mvId: String? = null,
+        @Query("mvList") mvList: String? = null
+    ): SongMvListResponse
+
+    /** 获取 MV 播放地址、默认最高画质和所有可选清晰度。 */
+    @GET("mv/url")
+    suspend fun getMvPlayUrl(
+        @Query("source") source: String,
+        @Query("id") id: String
+    ): MvPlayResponse
+
+    /** 仅请求发现页 mvs 板块，服务端以 NDJSON 分块返回。 */
+    @Streaming
+    @GET("discover/stream")
+    suspend fun getDiscoverStream(
+        @Query("mvSources") mvSources: String,
+        @Query("sections") sections: String = "mvs"
+    ): ResponseBody
 
     @POST("url")
     suspend fun getMusicUrl(@Body body: @JvmSuppressWildcards Map<String, Any>): MusicUrlResponse

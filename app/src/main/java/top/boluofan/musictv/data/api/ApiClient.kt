@@ -1,5 +1,7 @@
 package top.boluofan.musictv.data.api
 
+import android.net.Uri
+
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import okhttp3.Dns
@@ -61,6 +63,16 @@ object ApiClient {
     fun getUserApi(): LxUserApi = userApi ?: error("ApiClient 未初始化")
 
     fun getDataApi(): LxDataApi = dataApi ?: error("ApiClient 未初始化")
+
+    /** 生成 LXServer 同源 MV 代理地址；m3u8 子分片也由服务端重写到该代理。 */
+    fun getMvProxyUrl(upstreamUrl: String): String {
+        check(baseUrl.isNotBlank()) { "ApiClient 未初始化" }
+        return Uri.parse("$baseUrl/api/music/mv/proxy")
+            .buildUpon()
+            .appendQueryParameter("url", upstreamUrl)
+            .build()
+            .toString()
+    }
 }
 
 class AuthInterceptor : Interceptor {

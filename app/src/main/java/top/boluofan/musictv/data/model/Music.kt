@@ -74,3 +74,52 @@ data class LyricInfo(
     val hasTlyric: Boolean get() = !tlyric.isNullOrEmpty()
     val hasLxlyric: Boolean get() = !lxlyric.isNullOrEmpty()
 }
+
+
+/** LXServer /api/music/mv/list 中的歌曲关联 MV 条目。 */
+data class SongMvItem(
+    @SerializedName("id") val id: String,
+    @SerializedName("name") val name: String = "",
+    @SerializedName("artist") val artist: String? = null,
+    @SerializedName("cover") val cover: String? = null,
+    @SerializedName("duration") val duration: Int? = null,
+    @SerializedName("source") val source: String,
+    @SerializedName("copyrightId") val copyrightId: String? = null,
+    @SerializedName("isPrimary") val isPrimary: Boolean = false,
+    @SerializedName("tag") val tag: String? = null
+)
+
+data class SongMvListResponse(
+    @SerializedName("code") val code: Int? = null,
+    @SerializedName("list") val list: List<SongMvItem>? = null,
+    @SerializedName("error") val error: String? = null
+)
+
+/** LXServer /api/music/mv/url 返回的完整播放详情。 */
+data class MvPlayDetail(
+    @SerializedName("id") val id: String,
+    @SerializedName("name") val name: String = "",
+    @SerializedName("artist") val artist: String? = null,
+    @SerializedName("cover") val cover: String? = null,
+    @SerializedName("url") val url: String,
+    @SerializedName("brs") val brs: Map<String, String> = emptyMap(),
+    @SerializedName("streamType") val streamType: String = "mp4",
+    @SerializedName("source") val source: String
+)
+
+data class MvPlayResponse(
+    @SerializedName("code") val code: Int? = null,
+    @SerializedName("detail") val detail: MvPlayDetail? = null,
+    @SerializedName("error") val error: String? = null
+)
+
+/** LXServer 发现页 mvs 板块数据。 */
+data class DiscoverMv(
+    @SerializedName("id") val id: String,
+    @SerializedName("name") val name: String,
+    @SerializedName("artist") val artist: String? = null,
+    @SerializedName("img") val img: String? = null,
+    @SerializedName("playCount") val playCount: Long? = null,
+    @SerializedName("duration") val duration: Int? = null,
+    @SerializedName("source") val source: String
+)

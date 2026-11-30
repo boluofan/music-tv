@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -165,6 +166,7 @@ fun ControlBar(
     onRefreshLyrics: () -> Unit = {},
     onToggleSound: (() -> Unit)? = null,
     onEnterKaraokeMode: () -> Unit = {},
+    onOpenMv: () -> Unit = {},
     soundButtonFocusRequester: FocusRequester? = null,
     micButtonFocusRequester: FocusRequester? = null,
     isLyricRefreshing: Boolean = false,
@@ -250,6 +252,7 @@ fun ControlBar(
             )
             TransportButton(Icons.AutoMirrored.Rounded.QueueMusic, "播放队列", onToggleQueue)
             TransportButton(Icons.Rounded.Mic, "K 歌模式", onEnterKaraokeMode, focusRequester = micButtonFocusRequester)
+            TransportButton(Icons.Rounded.OndemandVideo, "观看 MV", onOpenMv)
             if (onToggleSound != null) {
                 TransportButton(
                     Icons.Rounded.GraphicEq,

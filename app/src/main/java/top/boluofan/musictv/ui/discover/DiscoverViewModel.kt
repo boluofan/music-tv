@@ -1,9 +1,14 @@
 package top.boluofan.musictv.ui.discover
 
 import androidx.lifecycle.ViewModel
+import com.google.gson.Gson
+import com.google.gson.JsonParser
+import com.google.gson.reflect.TypeToken
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -15,13 +20,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import top.boluofan.musictv.data.api.ApiClient
 import top.boluofan.musictv.data.model.BoardItem
+import top.boluofan.musictv.data.model.DiscoverMv
 import top.boluofan.musictv.data.model.Playlist
 import top.boluofan.musictv.data.model.TagGroup
 import javax.inject.Inject
 
 enum class DiscoverSection(val label: String) {
     SQUARE("歌单广场"),
-    LEADERBOARD("排行榜")
+    LEADERBOARD("排行榜"),
+    MV("MV 专区")
 }
 
 data class DiscoverUiState(
@@ -33,6 +40,7 @@ data class DiscoverUiState(
     val page: Int = 1,
     val hasMore: Boolean = false,
     val boards: List<BoardItem> = emptyList(),
+    val mvs: List<DiscoverMv> = emptyList(),
     // 榜单封面：key 为 bangid（或 id），值为榜单第一首歌的封面地址，异步补全
     val boardCovers: Map<String, String> = emptyMap(),
     val isLoading: Boolean = true,
@@ -58,7 +66,8 @@ class DiscoverViewModel @Inject constructor() : ViewModel() {
 
     fun switchSection(section: DiscoverSection) {
         if (_uiState.value.section == section) return
-        _uiState.value = _uiState.value.copy(section = section, isLoading = true, error = null)
+        val source = if (section == DiscoverSection.MV && _uiState.value.source !in MV_SOURCES) "tx" else _uiState.value.source
+        _uiState.value = _uiState.value.copy(section = section, source = source, isLoading = true, error = null)
         loadSection(section)
     }
 
@@ -93,7 +102,7 @@ class DiscoverViewModel @Inject constructor() : ViewModel() {
             _uiState.value = state.copy(isLoadingMore = true)
             when (state.section) {
                 DiscoverSection.SQUARE -> loadSquare(state.selectedTagId, state.page + 1, append = true)
-                DiscoverSection.LEADERBOARD -> Unit
+                DiscoverSection.LEADERBOARD, DiscoverSection.MV -> Unit
             }
             _uiState.value = _uiState.value.copy(isLoadingMore = false)
         }
@@ -114,6 +123,7 @@ class DiscoverViewModel @Inject constructor() : ViewModel() {
                 loadTags { loadSquare(_uiState.value.selectedTagId, page = 1, append = false) }
             }
             DiscoverSection.LEADERBOARD -> loadBoards()
+            DiscoverSection.MV -> loadMvs()
         }
     }
 
@@ -219,5 +229,55 @@ class DiscoverViewModel @Inject constructor() : ViewModel() {
         }
     }
 
+    /** 只请求 LXServer discover/stream 的 mvs 板块，避免为了 MV 拉取整页发现数据。 */
+    private fun loadMvs() {
+        val source = _uiState.value.source
+        loadJob = viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    ApiClient.getMusicApi().getDiscoverStream(source, "mvs").use { body ->
+                        val gson = Gson()
+                        val listType = object : TypeToken<List<DiscoverMv>>() {}.type
+                        val items = mutableListOf<DiscoverMv>()
+                        body.charStream().buffered().use { reader ->
+                            while (true) {
+                                val line = reader.readLine() ?: break
+                                if (line.isBlank()) continue
+                                val row = JsonParser.parseString(line).asJsonObject
+                                when (row.get("key")?.asString) {
+                                    "mvs" -> {
+                                        val parsed: List<DiscoverMv> =
+                                            gson.fromJson(row.get("data"), listType) ?: emptyList()
+                                        items.addAll(parsed)
+                                    }
+                                    "_error" -> throw IllegalStateException(
+                                        row.get("error")?.asString ?: "MV 专区加载失败"
+                                    )
+                                }
+                            }
+                        }
+                        items.distinctBy { "${it.source}:${it.id}" }
+                    }
+                }
+            }.fold(
+                onSuccess = { items ->
+                    _uiState.value = _uiState.value.copy(
+                        mvs = items,
+                        isLoading = false,
+                        error = if (items.isEmpty()) "该平台暂时没有 MV 推荐" else null
+                    )
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        error = error.message ?: "MV 专区加载失败"
+                    )
+                }
+            )
+        }
+    }
+
     private fun boardKey(board: BoardItem): String = board.bangid ?: board.id ?: ""
 }
+
+private val MV_SOURCES = setOf("wy", "tx", "kw")

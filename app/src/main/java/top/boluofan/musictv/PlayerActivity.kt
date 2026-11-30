@@ -1,6 +1,7 @@
 package top.boluofan.musictv
 
 import android.os.Bundle
+import android.content.Intent
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -15,6 +16,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -78,6 +81,8 @@ import top.boluofan.musictv.ui.player.SoundPanel
 import top.boluofan.musictv.ui.player.PlayerViewModel
 import top.boluofan.musictv.ui.player.QueueDrawer
 import top.boluofan.musictv.ui.player.TransportButton
+import top.boluofan.musictv.data.model.SongMvItem
+import top.boluofan.musictv.ui.mv.MvPlaybackActivity
 import top.boluofan.musictv.ui.theme.PlayerColors
 import top.boluofan.musictv.ui.theme.TvTheme
 import top.boluofan.musictv.util.AppText
@@ -133,7 +138,17 @@ class PlayerActivity : ComponentActivity() {
             TvTheme {
                 PlayerScreen(
                     viewModel = viewModel,
-                    onBack = { finish() }
+                    onBack = { finish() },
+                    onMvSelected = { mv ->
+                        startActivity(
+                            Intent(this, MvPlaybackActivity::class.java).apply {
+                                putExtra(MvPlaybackActivity.EXTRA_SOURCE, mv.source)
+                                putExtra(MvPlaybackActivity.EXTRA_ID, mv.id)
+                                putExtra(MvPlaybackActivity.EXTRA_NAME, mv.name)
+                                putExtra(MvPlaybackActivity.EXTRA_ARTIST, mv.artist.orEmpty())
+                            }
+                        )
+                    }
                 )
             }
         }
@@ -147,7 +162,8 @@ class PlayerActivity : ComponentActivity() {
 @Composable
 fun PlayerScreen(
     viewModel: PlayerViewModel = hiltViewModel(),
-    onBack: () -> Unit = {}
+    onBack: () -> Unit = {},
+    onMvSelected: (SongMvItem) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
@@ -551,6 +567,7 @@ fun PlayerScreen(
                     onRefreshLyrics = { viewModel.refreshLyrics() },
                     onToggleSound = if (uiState.eqEnabled || uiState.sfxEnabled) ({ viewModel.toggleSoundPanel() }) else null,
                     onEnterKaraokeMode = { viewModel.enterKaraokeMode() },
+                    onOpenMv = { viewModel.loadCurrentSongMvs() },
                     soundButtonFocusRequester = soundButtonFocus,
                     micButtonFocusRequester = micButtonFocus,
                     isLyricRefreshing = uiState.isLyricRefreshing,
@@ -639,6 +656,82 @@ fun PlayerScreen(
                 onConfirm = { viewModel.exitKaraokeMode() },
                 onDismiss = { viewModel.dismissExitKaraokeConfirm() }
             )
+        }
+
+        if (uiState.showMvDialog) {
+            Dialog(onDismissRequest = { viewModel.closeMvDialog() }) {
+                Column(
+                    modifier = Modifier
+                        .width(600.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "选择 MV 版本",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    when {
+                        uiState.isMvLoading -> CircularProgressIndicator()
+                        uiState.mvError != null -> Text(
+                            text = uiState.mvError,
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 16.sp
+                        )
+                        else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            uiState.mvItems.forEachIndexed { index, mv ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .tvFocusable(cornerRadius = 10.dp, onClick = {
+                                            viewModel.closeMvDialog()
+                                            onMvSelected(mv)
+                                        })
+                                        .padding(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    CoverImage(
+                                        url = mv.cover,
+                                        contentDescription = mv.name,
+                                        modifier = Modifier.width(112.dp).height(64.dp)
+                                    )
+                                    Spacer(Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = mv.name.ifBlank { "MV 版本 ${index + 1}" },
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontSize = 16.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = listOfNotNull(mv.artist, mv.tag, mv.source.uppercase()).joinToString(" · "),
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        text = "关闭",
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .tvFocusable(cornerRadius = 8.dp, onClick = { viewModel.closeMvDialog() })
+                            .padding(horizontal = 24.dp, vertical = 10.dp)
+                    )
+                }
+            }
         }
     }
 }
