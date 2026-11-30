@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.boluofan.musictv.data.storage.PreferencesDataStore
 import top.boluofan.musictv.ui.mv.MvPlaybackActivity
+import top.boluofan.musictv.ui.mv.MvCenterScreen
 import top.boluofan.musictv.data.storage.ResumeSnapshotStore
 import top.boluofan.musictv.domain.KeyMappingManager
 import top.boluofan.musictv.domain.MappingTarget
@@ -420,6 +421,19 @@ fun TvApp(
                                         putExtra(MvPlaybackActivity.EXTRA_ID, mv.id)
                                         putExtra(MvPlaybackActivity.EXTRA_NAME, mv.name)
                                         putExtra(MvPlaybackActivity.EXTRA_ARTIST, mv.artist.orEmpty())
+                                    }
+                                )
+                            }
+                        )
+                        Screen.MvCenter -> MvCenterScreen(
+                            onPlayQueue = { queue, index ->
+                                context.startActivity(
+                                    Intent(context, MvPlaybackActivity::class.java).apply {
+                                        putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_IDS, ArrayList(queue.map { it.id }))
+                                        putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_SOURCES, ArrayList(queue.map { it.source }))
+                                        putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_NAMES, ArrayList(queue.map { it.name }))
+                                        putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_ARTISTS, ArrayList(queue.map { it.artist.orEmpty() }))
+                                        putIntExtra(MvPlaybackActivity.EXTRA_QUEUE_INDEX, index)
                                     }
                                 )
                             }
