@@ -23,10 +23,12 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.boluofan.musictv.data.model.MusicInfo
 import top.boluofan.musictv.ui.navigation.LocalPlayerBarBridge
+import top.boluofan.musictv.ui.navigation.LocalMvPlaybackBridge
+import top.boluofan.musictv.ui.mv.MvAvailabilityRepository
 
 enum class SongItemFavoriteMode {
     NONE,
@@ -73,6 +77,12 @@ fun SongListItem(
     var mainFocused by remember { mutableStateOf(false) }
     var favFocused by remember { mutableStateOf(false) }
     var addFocused by remember { mutableStateOf(false) }
+    var mvFocused by remember { mutableStateOf(false) }
+    var mvResult by remember(music.source, music.songId, music.mvId, music.hasMv) { mutableStateOf<top.boluofan.musictv.data.model.MvCheckResult?>(null) }
+    val mvPlaybackBridge = LocalMvPlaybackBridge.current
+    LaunchedEffect(music.source, music.songId, music.mvId, music.hasMv) {
+        mvResult = MvAvailabilityRepository.check(music)
+    }
     val focusManager = LocalFocusManager.current
     val playerBridge = LocalPlayerBarBridge.current
     val scale by animateFloatAsState(
@@ -168,6 +178,36 @@ fun SongListItem(
                     tint = if (mainFocused) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                     modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        if (mvResult?.hasMv == true && mvPlaybackBridge != null) {
+            Box(
+                modifier = Modifier
+                    .padding(end = 6.dp)
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(if (mvFocused) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else Color.Transparent)
+                    .then(if (mvFocused) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
+                    .onFocusChanged { mvFocused = it.isFocused }
+                    .then(
+                        if (playerBridge != null) Modifier.onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyDown && event.key.nativeKeyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT) {
+                                playerBridge.requestPlayerFocus()
+                            } else false
+                        } else Modifier
+                    )
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { mvResult?.let { mvPlaybackBridge(music, it) } },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.OndemandVideo,
+                    contentDescription = "播放 MV",
+                    tint = if (mvFocused) MaterialTheme.colorScheme.primary else Color(0xFF20B77A),
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
