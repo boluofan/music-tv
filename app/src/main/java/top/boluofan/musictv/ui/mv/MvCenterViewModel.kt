@@ -49,7 +49,9 @@ class MvCenterViewModel @Inject constructor() : ViewModel() {
     }
 
     fun selectSearchMode(mode: MvSearchMode) {
+        if (_uiState.value.searchMode == mode) return
         _uiState.value = _uiState.value.copy(searchMode = mode)
+        if (_uiState.value.query.isNotBlank()) search()
     }
 
     fun selectSource(source: String) {
