@@ -1,6 +1,5 @@
 package top.boluofan.musictv.ui.mv
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -21,9 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -37,7 +34,6 @@ import top.boluofan.musictv.data.model.DiscoverMv
 import top.boluofan.musictv.ui.components.CoverImage
 import top.boluofan.musictv.ui.components.sourceLabel
 import top.boluofan.musictv.ui.components.tvFocusable
-import top.boluofan.musictv.ui.search.TvKeyboard
 
 private val MV_SOURCE_OPTIONS = listOf("all", "wy", "kw", "tx")
 private val MV_AREA_OPTIONS = listOf("" to "全部", "内地" to "内地", "港台" to "港台", "欧美" to "欧美", "日本" to "日本", "韩国" to "韩国")
@@ -52,42 +48,13 @@ fun MvCenterScreen(
     val listState = rememberLazyListState()
     val areaRowState = rememberLazyListState()
     val channelRowState = rememberLazyListState()
-    val modeRowState = rememberLazyListState()
     val filterScope = rememberCoroutineScope()
-    val keyboardFocus = remember { FocusRequester() }
-    var showKeyboard by remember { mutableStateOf(false) }
-
-    BackHandler(enabled = showKeyboard) { showKeyboard = false }
-
-    LaunchedEffect(showKeyboard) {
-        if (showKeyboard) runCatching { keyboardFocus.requestFocus() }
-    }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 20.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("MV 专区", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
-                Spacer(Modifier.width(24.dp))
-                Row(
-                    Modifier.width(360.dp).clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
-                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
-                        .tvFocusable(onClick = { showKeyboard = true }, cornerRadius = 12.dp)
-                        .padding(horizontal = 16.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        state.query.ifBlank { "搜索歌名或歌手…" },
-                        modifier = Modifier.weight(1f),
-                        color = if (state.query.isBlank()) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onSurface,
-                        fontSize = 16.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text("输入", color = MaterialTheme.colorScheme.primary)
-                }
-                Spacer(Modifier.width(10.dp))
-                Text("搜索", color = MaterialTheme.colorScheme.primary, modifier = Modifier.tvFocusable(onClick = { if (state.query.isNotBlank()) viewModel.search() else showKeyboard = true }).padding(10.dp))
+                Spacer(Modifier.weight(1f))
                 Text("↻", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.tvFocusable(onClick = viewModel::refresh).padding(8.dp))
             }
 
@@ -135,20 +102,6 @@ fun MvCenterScreen(
                             }
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("搜索类型：", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 13.sp)
-                        LazyRow(
-                            state = modeRowState,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
-                        ) {
-                            itemsIndexed(MvSearchMode.entries) { index, mode ->
-                                MvFilterChip(mode.label, state.searchMode == mode, onFocused = {
-                                    filterScope.launch { modeRowState.animateScrollToItem(index) }
-                                }) { viewModel.selectSearchMode(mode) }
-                            }
-                        }
-                    }
                     Spacer(Modifier.height(8.dp))
                     when {
                         state.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -174,10 +127,10 @@ fun MvCenterScreen(
                             }
                             if (state.mvs.isEmpty()) item {
                                 Box(Modifier.fillMaxWidth().padding(36.dp), contentAlignment = Alignment.Center) {
-                                    Text(if (state.isSearchResult) "没有找到相关 MV" else "暂无 MV", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
+                                    Text("暂无 MV", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
                                 }
                             }
-                            if (!state.isSearchResult && state.mvs.isNotEmpty() && state.hasMore) item {
+                            if (state.mvs.isNotEmpty() && state.hasMore) item {
                                 Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
                                     Text(if (state.isLoadingMore) "加载中…" else "＋ 加载更多 MV", color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.tvFocusable(onClick = viewModel::loadMore).padding(12.dp))
@@ -189,52 +142,7 @@ fun MvCenterScreen(
             }
         }
 
-        if (showKeyboard) {
-            Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.98f))
-                    .padding(top = 8.dp)
-            ) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 28.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("搜索：${state.query}", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp)
-                    Text("关闭", color = MaterialTheme.colorScheme.primary, modifier = Modifier.tvFocusable(onClick = { showKeyboard = false }).padding(12.dp))
-                }
-                if (state.query.isNotEmpty() && state.tips.isNotEmpty()) {
-                    Text(
-                        "联想词",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                        modifier = Modifier.padding(start = 28.dp, bottom = 6.dp)
-                    )
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(horizontal = 28.dp)
-                    ) {
-                        items(state.tips) { tip ->
-                            MvFilterChip(tip, false) {
-                                viewModel.onQueryChanged(tip)
-                                viewModel.search()
-                                showKeyboard = false
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
-                TvKeyboard(
-                    firstKeyFocusRequester = keyboardFocus,
-                    onKeyPress = { key ->
-                        when (key) {
-                            "←退格" -> if (state.query.isNotEmpty()) viewModel.onQueryChanged(state.query.dropLast(1))
-                            "清空" -> viewModel.onQueryChanged("")
-                            "确定" -> { showKeyboard = false; viewModel.search() }
-                            "空格" -> viewModel.onQueryChanged(state.query + " ")
-                            else -> viewModel.onQueryChanged(state.query + key)
-                        }
-                    }
-                )
-            }
-        }
+
     }
 }
 
