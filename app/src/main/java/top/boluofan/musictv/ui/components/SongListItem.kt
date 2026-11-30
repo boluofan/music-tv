@@ -190,13 +190,6 @@ fun SongListItem(
                     .background(if (mvFocused) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else Color.Transparent)
                     .then(if (mvFocused) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
                     .onFocusChanged { mvFocused = it.isFocused }
-                    .then(
-                        if (playerBridge != null) Modifier.onPreviewKeyEvent { event ->
-                            if (event.type == KeyEventType.KeyDown && event.key.nativeKeyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT) {
-                                playerBridge.requestPlayerFocus()
-                            } else false
-                        } else Modifier
-                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
