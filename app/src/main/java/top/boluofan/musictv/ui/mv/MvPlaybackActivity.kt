@@ -5,16 +5,28 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -28,11 +40,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
@@ -48,6 +62,10 @@ import top.boluofan.musictv.data.api.ApiClient
 import top.boluofan.musictv.data.model.MvPlayDetail
 import top.boluofan.musictv.domain.PlayerController
 import top.boluofan.musictv.ui.components.tvFocusable
+import top.boluofan.musictv.ui.player.PlayerColors
+import top.boluofan.musictv.ui.player.SeekBar
+import top.boluofan.musictv.ui.player.TransportButton
+import top.boluofan.musictv.ui.player.formatTime
 import top.boluofan.musictv.ui.theme.TvTheme
 import javax.inject.Inject
 
@@ -126,11 +144,36 @@ private fun MvPlaybackScreen(queue: List<MvQueueItem>, startIndex: Int, player: 
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var showQueue by remember { mutableStateOf(false) }
-    val firstControl = remember { FocusRequester() }
-    val queueState = rememberLazyListState(initialFirstVisibleItemIndex = startIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0)))
+    var showControls by remember { mutableStateOf(true) }
+    var interactionCount by remember { mutableIntStateOf(0) }
+    var didSeekDuringPress by remember { mutableStateOf(false) }
+    val playPauseFocus = remember { FocusRequester() }
+    val queueFocus = remember { FocusRequester() }
+    val queueListState = rememberLazyListState(initialFirstVisibleItemIndex = startIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0)))
 
-    BackHandler { if (showQueue) showQueue = false else onBack() }
-    LaunchedEffect(Unit) { runCatching { firstControl.requestFocus() } }
+    BackHandler {
+        when {
+            showQueue -> showQueue = false
+            showControls -> showControls = false
+            else -> onBack()
+        }
+    }
+
+    LaunchedEffect(showControls, showQueue, interactionCount, isPlaying) {
+        if (showControls && isPlaying && !showQueue) {
+            delay(10_000)
+            showControls = false
+        }
+    }
+    LaunchedEffect(showControls, showQueue) {
+        if (showQueue) {
+            delay(100)
+            runCatching { queueFocus.requestFocus() }
+        } else if (showControls) {
+            delay(100)
+            runCatching { playPauseFocus.requestFocus() }
+        }
+    }
 
     LaunchedEffect(source, id) {
         detail = null; error = null; selectedQuality = ""
@@ -171,80 +214,167 @@ private fun MvPlaybackScreen(queue: List<MvQueueItem>, startIndex: Int, player: 
         player.setMediaItem(item, resumeAt); player.prepare(); player.playWhenReady = true
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(
+        Modifier.fillMaxSize()
+            .background(PlayerColors.Background)
+            .onPreviewKeyEvent { event ->
+                when (event.type) {
+                    KeyEventType.KeyDown -> {
+                        interactionCount++
+                        when (event.key) {
+                            Key.Back -> {
+                                when {
+                                    showQueue -> { showQueue = false; true }
+                                    showControls -> { showControls = false; true }
+                                    else -> false
+                                }
+                            }
+                            Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> { if (isPlaying) player.pause() else player.play(); true }
+                            Key.MediaNext, Key.MediaSkipForward -> { if (currentIndex < queue.lastIndex) currentIndex++; true }
+                            Key.MediaPrevious, Key.MediaSkipBackward -> { if (currentIndex > 0) currentIndex--; true }
+                            Key.DirectionLeft, Key.DirectionRight -> {
+                                if (!showControls) {
+                                    if (event.nativeKeyEvent.repeatCount > 0) {
+                                        didSeekDuringPress = true
+                                        player.seekTo((position + if (event.key == Key.DirectionLeft) -10_000L else 10_000L).coerceIn(0L, duration.coerceAtLeast(0L)))
+                                    }
+                                    true
+                                } else false
+                            }
+                            Key.DirectionUp, Key.DirectionDown, Key.DirectionCenter, Key.Enter -> {
+                                if (!showControls) { showControls = true; true } else false
+                            }
+                            else -> false
+                        }
+                    }
+                    KeyEventType.KeyUp -> {
+                        if (!showControls && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight)) {
+                            if (!didSeekDuringPress) {
+                                if (event.key == Key.DirectionLeft && currentIndex > 0) currentIndex--
+                                else if (event.key == Key.DirectionRight && currentIndex < queue.lastIndex) currentIndex++
+                            }
+                            didSeekDuringPress = false
+                            true
+                        } else false
+                    }
+                    else -> false
+                }
+            }
+    ) {
         AndroidView(
             factory = { context -> PlayerView(context).apply { this.player = player; useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; setShutterBackgroundColor(android.graphics.Color.BLACK) } },
             update = { it.player = player },
             modifier = Modifier.fillMaxSize()
         )
-        Column(Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color.Black.copy(alpha = 0.62f)).padding(horizontal = 42.dp, vertical = 20.dp)) {
-            Text(currentDetail?.name?.takeIf { it.isNotBlank() } ?: currentItem?.name.orEmpty().ifBlank { "MV 播放器" }, color = Color.White, fontSize = 24.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
-            Text(currentDetail?.artist?.takeIf { it.isNotBlank() } ?: currentItem?.artist.orEmpty(), color = Color.White.copy(alpha = 0.72f), fontSize = 15.sp, maxLines = 1)
-        }
+
         if (currentDetail == null && error == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
         if (error != null) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(error.orEmpty(), color = Color.White, fontSize = 18.sp)
-            Text("返回", color = Color.White, modifier = Modifier.tvFocusable(onClick = onBack).padding(16.dp))
+            Text("返回", color = PlayerColors.TextPrimary, modifier = Modifier.tvFocusable(onClick = onBack).padding(16.dp))
         }
 
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.78f)).padding(horizontal = 42.dp, vertical = 18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(formatMvTime(position), color = Color.White, fontSize = 13.sp)
-                Spacer(Modifier.width(14.dp))
-                Box(
-                    Modifier.weight(1f).height(22.dp)
-                        .onKeyEvent { event ->
-                            if (event.type != KeyEventType.KeyDown) false else when (event.key) {
-                                Key.DirectionLeft -> { player.seekTo((position - 10_000).coerceAtLeast(0)); true }
-                                Key.DirectionRight -> { player.seekTo((position + 10_000).coerceAtMost(duration)); true }
-                                else -> false
-                            }
-                        }.focusable(),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.25f))) {
-                        Box(Modifier.fillMaxHeight().fillMaxWidth(if (duration > 0) (position.toFloat()/duration).coerceIn(0f,1f) else 0f).background(MaterialTheme.colorScheme.primary))
-                    }
-                }
-                Spacer(Modifier.width(14.dp))
-                Text(formatMvTime(duration), color = Color.White, fontSize = 13.sp)
+        AnimatedVisibility(
+            visible = showControls && !showQueue,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopStart).padding(16.dp)
+        ) {
+            TransportButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = "退出 MV",
+                onClick = onBack
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showControls && !showQueue,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopStart).padding(start = 88.dp, top = 22.dp, end = 48.dp)
+        ) {
+            Column {
+                Text(currentDetail?.name?.takeIf { it.isNotBlank() } ?: currentItem?.name.orEmpty().ifBlank { "MV 播放器" },
+                    color = PlayerColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(currentDetail?.artist?.takeIf { it.isNotBlank() } ?: currentItem?.artist.orEmpty(),
+                    color = PlayerColors.TextSecondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Spacer(Modifier.height(14.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("清晰度", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+        }
+
+        AnimatedVisibility(
+            visible = showControls && !showQueue,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(PlayerColors.BarBackgroundBrush)
+                    .padding(horizontal = 48.dp, vertical = 16.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(formatTime(position), fontSize = 12.sp, color = PlayerColors.TextTertiary)
+                    SeekBar(
+                        progress = if (duration > 0) position.toFloat() / duration else 0f,
+                        onSeekBy = { delta -> player.seekTo((player.currentPosition + delta).coerceIn(0L, duration.coerceAtLeast(0L))) },
+                        onSeekTo = { ratio -> player.seekTo((ratio * duration).toLong().coerceIn(0L, duration.coerceAtLeast(0L))) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(formatTime(duration), fontSize = 12.sp, color = PlayerColors.TextTertiary)
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    TransportButton(Icons.Rounded.SkipPrevious, "上一首", { if (currentIndex > 0) currentIndex-- })
+                    TransportButton(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        if (isPlaying) "暂停" else "播放", { if (isPlaying) player.pause() else player.play() },
+                        isLarge = true, focusRequester = playPauseFocus)
+                    TransportButton(Icons.Rounded.SkipNext, "下一首", { if (currentIndex < queue.lastIndex) currentIndex++ })
                     qualityEntries.forEach { entry ->
-                        Text("${entry.key}P", color = if (activeQuality == entry.key) MaterialTheme.colorScheme.primary else Color.White,
-                            modifier = Modifier.tvFocusable(onClick = { selectedQuality = entry.key }).padding(horizontal = 12.dp, vertical = 10.dp))
+                        QualityButton(label = "${entry.key}P", selected = activeQuality == entry.key) { selectedQuality = entry.key }
                     }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    MvControl("上一首", currentIndex > 0, { currentIndex-- })
-                    MvControl(if (isPlaying) "暂停" else "播放", true, { if (isPlaying) player.pause() else player.play() }, firstControl)
-                    MvControl("下一首", currentIndex < queue.lastIndex, { if (currentIndex < queue.lastIndex) currentIndex++ })
-                    MvControl("播放列表 ${queue.size}", true, { showQueue = !showQueue })
-                    MvControl("退出 MV", true, onBack)
+                    TransportButton(Icons.AutoMirrored.Rounded.QueueMusic, "播放列表", { showQueue = true })
                 }
             }
         }
 
-        if (showQueue) {
-            Column(Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.34f).background(Color(0xEE151515)).padding(18.dp)) {
+        AnimatedVisibility(
+            visible = showQueue,
+            enter = slideInHorizontally { -it },
+            exit = slideOutHorizontally { -it },
+            modifier = Modifier.align(Alignment.CenterStart)
+        ) {
+            Column(
+                Modifier.fillMaxHeight().width(400.dp)
+                    .background(PlayerColors.QueueBackground)
+                    .padding(16.dp)
+            ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("播放列表（${queue.size}）", color = Color.White, fontSize = 19.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                    Text("关闭", color = MaterialTheme.colorScheme.primary, modifier = Modifier.tvFocusable(onClick = { showQueue = false }).padding(8.dp))
+                    Text("播放列表", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = PlayerColors.TextPrimary)
+                    TransportButton(Icons.Rounded.Close, "关闭", { showQueue = false })
                 }
-                LazyColumn(state = queueState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("共 ${queue.size} 个 MV", fontSize = 13.sp, color = PlayerColors.TextMuted)
+                Spacer(Modifier.height(12.dp))
+                LazyColumn(state = queueListState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     itemsIndexed(queue) { index, item ->
                         val selected = index == currentIndex
-                        Text(
-                            "${if (selected) "▶ " else ""}${item.name.ifBlank { "MV ${index + 1}" }}\n${item.artist}",
-                            color = if (selected) MaterialTheme.colorScheme.primary else Color.White,
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) Color.White.copy(alpha = 0.12f) else Color.Transparent)
-                                .tvFocusable(onClick = { currentIndex = index }).padding(12.dp),
-                            maxLines = 2
-                        )
+                        var focused by remember { mutableStateOf(false) }
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                .background(when { selected -> PlayerColors.RowCurrent; focused -> PlayerColors.RowFocused; else -> Color.Transparent })
+                                .then(if (selected) Modifier.focusRequester(queueFocus) else Modifier)
+                                .onFocusChanged { focused = it.isFocused }
+                                .clickable { currentIndex = index }
+                                .padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(item.name.ifBlank { "MV ${index + 1}" }, fontSize = 14.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) PlayerColors.TextPrimary else PlayerColors.TextSecondary,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(item.artist, fontSize = 12.sp, color = PlayerColors.TextMuted,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
                 }
             }
@@ -253,20 +383,16 @@ private fun MvPlaybackScreen(queue: List<MvQueueItem>, startIndex: Int, player: 
 }
 
 @Composable
-private fun MvControl(label: String, enabled: Boolean, onClick: () -> Unit, requester: FocusRequester? = null) {
+private fun QualityButton(label: String, selected: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
     Text(
         label,
-        color = if (enabled) Color.White else Color.White.copy(alpha = 0.3f),
-        modifier = Modifier.then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (enabled) Color.White.copy(alpha = 0.12f) else Color.Transparent)
-            .tvFocusable(onClick = { if (enabled) onClick() }, focusedFill = true)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+        color = if (selected || focused) PlayerColors.TextPrimary else PlayerColors.TextSecondary,
+        fontSize = 13.sp,
+        modifier = Modifier.clip(RoundedCornerShape(18.dp))
+            .background(if (selected || focused) PlayerColors.ControlBgFocused else PlayerColors.ControlBg)
+            .onFocusChanged { focused = it.isFocused }
+            .tvFocusable(onClick = onClick, cornerRadius = 18.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     )
-}
-
-private fun formatMvTime(millis: Long): String {
-    if (millis <= 0L) return "00:00"
-    val seconds = millis / 1000
-    return "%02d:%02d".format(seconds / 60, seconds % 60)
 }
