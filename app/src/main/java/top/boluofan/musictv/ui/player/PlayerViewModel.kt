@@ -68,6 +68,8 @@ data class PlayerUiState(
     val sfxActiveMode: String = "off",
     // 歌词字号（sp）
     val lyricFontSize: Int = 30,
+    // 播放器皮肤（仅正常音乐模式生效）
+    val playerSkin: PlayerSkin = PlayerSkin.POSTER,
     // K 歌人声消除
     val vocalRemovalEnabled: Boolean = false,
     val vocalRemovalSupported: Boolean = false,
@@ -130,6 +132,12 @@ class PlayerViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             refreshFavoriteKeys()
+        }
+        viewModelScope.launch {
+            dataStore.playerSkin.collect { ordinal ->
+                val skin = if (ordinal == PlayerSkin.CLASSIC.ordinal) PlayerSkin.CLASSIC else PlayerSkin.POSTER
+                _uiState.update { it.copy(playerSkin = skin) }
+            }
         }
         viewModelScope.launch {
             dataStore.playerControlsPersistent.collect { enabled ->
@@ -265,6 +273,19 @@ class PlayerViewModel @Inject constructor(
 
     fun playSong(song: MusicInfo, queue: List<MusicInfo> = listOf(song), index: Int = 0) {
         playerController.play(queue, index)
+    }
+
+    fun setPlayerSkin(skin: PlayerSkin) {
+        _uiState.update { it.copy(playerSkin = skin) }
+        viewModelScope.launch { dataStore.setPlayerSkin(skin.ordinal) }
+    }
+
+    fun cyclePlayerSkin() {
+        val next = when (_uiState.value.playerSkin) {
+            PlayerSkin.POSTER -> PlayerSkin.CLASSIC
+            PlayerSkin.CLASSIC -> PlayerSkin.POSTER
+        }
+        setPlayerSkin(next)
     }
 
     fun togglePlay() = playerController.togglePlay()
