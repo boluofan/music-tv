@@ -171,6 +171,9 @@ private fun MvPlaybackScreen(
     BackHandler(onBack = onBack)
 
     LaunchedEffect(source, id) {
+        detail = null
+        error = null
+        selectedQuality = ""
         if (source.isBlank() || id.isBlank()) {
             error = "MV 参数不完整"
             return@LaunchedEffect
