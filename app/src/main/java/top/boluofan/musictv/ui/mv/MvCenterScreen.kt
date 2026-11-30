@@ -181,7 +181,7 @@ fun MvCenterScreen(
                                     }
                                 }
                             }
-                            if (!state.isSearchResult && state.mvs.isNotEmpty()) {
+                            if (!state.isSearchResult && state.mvs.isNotEmpty() && state.hasMore) {
                                 item {
                                     Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
                                         Text(
