@@ -1,6 +1,8 @@
 package top.boluofan.musictv.ui.mv
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,14 +20,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import top.boluofan.musictv.ui.theme.SelectedFocusBorder
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.boluofan.musictv.data.model.DiscoverMv
@@ -45,6 +50,10 @@ fun MvCenterScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
+    val areaRowState = rememberLazyListState()
+    val channelRowState = rememberLazyListState()
+    val modeRowState = rememberLazyListState()
+    val filterScope = rememberCoroutineScope()
     val keyboardFocus = remember { FocusRequester() }
     var showKeyboard by remember { mutableStateOf(false) }
 
@@ -60,7 +69,7 @@ fun MvCenterScreen(
                 Text("MV 专区", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
                 Spacer(Modifier.width(24.dp))
                 Row(
-                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                    Modifier.width(360.dp).clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
                         .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
                         .tvFocusable(onClick = { showKeyboard = true }, cornerRadius = 12.dp)
@@ -75,7 +84,7 @@ fun MvCenterScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text("输入 / 搜索", color = MaterialTheme.colorScheme.primary, modifier = Modifier.tvFocusable(onClick = { showKeyboard = true }))
+                    Text("输入", color = MaterialTheme.colorScheme.primary)
                 }
                 Spacer(Modifier.width(10.dp))
                 Text("搜索", color = MaterialTheme.colorScheme.primary, modifier = Modifier.tvFocusable(onClick = { if (state.query.isNotBlank()) viewModel.search() else showKeyboard = true }).padding(10.dp))
@@ -98,11 +107,14 @@ fun MvCenterScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("地区：", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f), fontSize = 14.sp)
                             LazyRow(
+                                state = areaRowState,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
                             ) {
-                                items(MV_AREA_OPTIONS) { (code, label) ->
-                                    MvFilterChip(label, state.area == code) { viewModel.selectArea(code) }
+                                itemsIndexed(MV_AREA_OPTIONS) { index, (code, label) ->
+                                    MvFilterChip(label, state.area == code, onFocused = {
+                                        filterScope.launch { areaRowState.animateScrollToItem(index) }
+                                    }) { viewModel.selectArea(code) }
                                 }
                             }
                         }
@@ -111,19 +123,31 @@ fun MvCenterScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("频道：", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f), fontSize = 14.sp)
                             LazyRow(
+                                state = channelRowState,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
                             ) {
-                                items(MV_CHANNEL_OPTIONS) { (code, label) ->
-                                    MvFilterChip(label, state.channel == code) { viewModel.selectChannel(code) }
+                                itemsIndexed(MV_CHANNEL_OPTIONS) { index, (code, label) ->
+                                    MvFilterChip(label, state.channel == code, onFocused = {
+                                        filterScope.launch { channelRowState.animateScrollToItem(index) }
+                                    }) { viewModel.selectChannel(code) }
                                 }
                             }
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("搜索类型：", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 13.sp)
-                        MvFilterChip("歌名", state.searchMode == MvSearchMode.SONG) { viewModel.selectSearchMode(MvSearchMode.SONG) }
-                        MvFilterChip("歌手", state.searchMode == MvSearchMode.ARTIST) { viewModel.selectSearchMode(MvSearchMode.ARTIST) }
+                        LazyRow(
+                            state = modeRowState,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                        ) {
+                            itemsIndexed(MvSearchMode.entries) { index, mode ->
+                                MvFilterChip(mode.label, state.searchMode == mode, onFocused = {
+                                    filterScope.launch { modeRowState.animateScrollToItem(index) }
+                                }) { viewModel.selectSearchMode(mode) }
+                            }
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                     when {
@@ -175,6 +199,28 @@ fun MvCenterScreen(
                     Text("搜索：${state.query}", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp)
                     Text("关闭", color = MaterialTheme.colorScheme.primary, modifier = Modifier.tvFocusable(onClick = { showKeyboard = false }).padding(12.dp))
                 }
+                if (state.query.isNotEmpty() && state.tips.isNotEmpty()) {
+                    Text(
+                        "联想词",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                        modifier = Modifier.padding(start = 28.dp, bottom = 6.dp)
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(horizontal = 28.dp)
+                    ) {
+                        items(state.tips) { tip ->
+                            MvFilterChip(tip, false) {
+                                viewModel.onQueryChanged(tip)
+                                viewModel.search()
+                                showKeyboard = false
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
                 TvKeyboard(
                     firstKeyFocusRequester = keyboardFocus,
                     onKeyPress = { key ->
@@ -197,17 +243,41 @@ private fun MvFilterChip(
     text: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    onFocused: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
+    var isFocused by remember { mutableStateOf(false) }
     Text(
         text = text,
-        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        color = when {
+            selected -> MaterialTheme.colorScheme.onPrimary
+            isFocused -> MaterialTheme.colorScheme.primary
+            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+        },
         fontSize = 13.sp,
-        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-        modifier = modifier.clip(RoundedCornerShape(18.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-            .tvFocusable(onClick = onClick, cornerRadius = 18.dp)
-            .padding(horizontal = 13.dp, vertical = 8.dp)
+        fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Normal,
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                when {
+                    selected -> MaterialTheme.colorScheme.primary
+                    isFocused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                }
+            )
+            .then(
+                if (isFocused) Modifier.border(
+                    3.dp,
+                    if (selected) SelectedFocusBorder else MaterialTheme.colorScheme.primary,
+                    RoundedCornerShape(14.dp)
+                ) else Modifier
+            )
+            .onFocusChanged {
+                isFocused = it.isFocused
+                if (it.isFocused) onFocused?.invoke()
+            }
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 8.dp)
     )
 }
 
