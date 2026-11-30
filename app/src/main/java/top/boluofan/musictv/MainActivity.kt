@@ -60,6 +60,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.boluofan.musictv.data.storage.PreferencesDataStore
+import top.boluofan.musictv.data.api.ApiClient
 import top.boluofan.musictv.ui.mv.MvPlaybackActivity
 import top.boluofan.musictv.ui.mv.MvCenterScreen
 import top.boluofan.musictv.data.storage.ResumeSnapshotStore
@@ -81,6 +82,7 @@ import top.boluofan.musictv.ui.discover.LeaderboardDetailScreen
 import top.boluofan.musictv.ui.home.HomeScreen
 import top.boluofan.musictv.ui.home.HomeViewModel
 import top.boluofan.musictv.ui.navigation.LocalPageScrollBridge
+import top.boluofan.musictv.ui.navigation.LocalMvPlaybackBridge
 import top.boluofan.musictv.ui.navigation.LocalPlayerBarBridge
 import top.boluofan.musictv.ui.navigation.LocalTabBarBridge
 import top.boluofan.musictv.ui.navigation.PageScrollBridge
@@ -351,7 +353,34 @@ fun TvApp(
     CompositionLocalProvider(
         LocalTabBarBridge provides tabBarBridge,
         LocalPlayerBarBridge provides playerBarBridge,
-        LocalPageScrollBridge provides pageScrollBridge
+        LocalPageScrollBridge provides pageScrollBridge,
+        LocalMvPlaybackBridge provides { music, mv ->
+            scope.launch {
+                val source = music.source.orEmpty()
+                val mvId = mv.mvId
+                    ?: music.mvId
+                    ?: mv.mvList?.firstOrNull()?.id
+                    ?: music.mvList?.firstOrNull()?.id
+                    ?: runCatching {
+                        ApiClient.getMusicApi().getSongMvs(
+                            source = source,
+                            songmid = music.songId,
+                            name = music.name.orEmpty(),
+                            singer = music.singer.orEmpty()
+                        ).list?.firstOrNull()?.id
+                    }.getOrNull()
+                if (!mvId.isNullOrBlank()) {
+                    context.startActivity(
+                        Intent(context, MvPlaybackActivity::class.java).apply {
+                            putExtra(MvPlaybackActivity.EXTRA_SOURCE, source)
+                            putExtra(MvPlaybackActivity.EXTRA_ID, mvId)
+                            putExtra(MvPlaybackActivity.EXTRA_NAME, music.name.orEmpty())
+                            putExtra(MvPlaybackActivity.EXTRA_ARTIST, music.singer.orEmpty())
+                        }
+                    )
+                }
+            }
+        }
     ) {
         Scaffold(
             bottomBar = {
