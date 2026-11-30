@@ -192,7 +192,7 @@ private fun MvPlaybackScreen(queue: List<MvQueueItem>, startIndex: Int, player: 
                 Text(formatMvTime(position), color = Color.White, fontSize = 13.sp)
                 Spacer(Modifier.width(14.dp))
                 Box(
-                    Modifier.weight(1f).height(22.dp).focusRequester(firstControl)
+                    Modifier.weight(1f).height(22.dp)
                         .onKeyEvent { event ->
                             if (event.type != KeyEventType.KeyDown) false else when (event.key) {
                                 Key.DirectionLeft -> { player.seekTo((position - 10_000).coerceAtLeast(0)); true }
