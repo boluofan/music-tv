@@ -161,6 +161,7 @@ fun LeaderboardDetailScreen(
                     itemsIndexed(uiState.songs) { index, music ->
                         SongListItem(
                             music = music,
+                            mvQueueSongs = uiState.songs,
                             index = index,
                             onClick = { onSongClick(uiState.songs, index) },
                             onAddToPlaylist = { addToPlaylistViewModel.show(music) },
