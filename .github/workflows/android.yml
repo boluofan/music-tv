@@ -6,6 +6,7 @@ on:
       - 'v*'
     branches:
       - main      # push 到 main 自动打测试包并发布 dev prerelease
+      - feature/mv-center-redesign # MV 专区独立页面构建验证
     paths-ignore:
       - '**.md'
       - 'LICENSE'
@@ -147,6 +148,7 @@ jobs:
   # 发布 Release
   # ============================================================
   release:
+    if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') }}
     name: Create Release
     needs: build-android
     runs-on: ubuntu-latest
