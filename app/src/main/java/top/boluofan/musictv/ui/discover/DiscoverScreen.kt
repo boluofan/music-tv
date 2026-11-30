@@ -146,10 +146,6 @@ fun DiscoverScreen(
                     label = DiscoverSection.LEADERBOARD.label,
                     isSelected = uiState.section == DiscoverSection.LEADERBOARD
                 ) { viewModel.switchSection(DiscoverSection.LEADERBOARD) }
-                SectionChip(
-                    label = DiscoverSection.MV.label,
-                    isSelected = uiState.section == DiscoverSection.MV
-                ) { viewModel.switchSection(DiscoverSection.MV) }
                 RefreshButton { viewModel.refresh() }
             }
         }
