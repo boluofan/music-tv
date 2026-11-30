@@ -26,6 +26,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Person
@@ -41,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -54,18 +57,32 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import top.boluofan.musictv.data.model.AllSongsPlaylist
 import top.boluofan.musictv.data.model.LibraryAlbumItem
 import top.boluofan.musictv.data.model.LibraryArtistItem
 import top.boluofan.musictv.data.model.MusicInfo
 import top.boluofan.musictv.data.model.Playlist
+import top.boluofan.musictv.data.storage.PreferencesDataStore
 import top.boluofan.musictv.ui.components.CoverImage
+import top.boluofan.musictv.ui.components.PinBadge
 import top.boluofan.musictv.ui.components.PlaylistCover
 import top.boluofan.musictv.ui.components.sourceLabel
 import top.boluofan.musictv.ui.components.tvFocusable
@@ -92,6 +109,8 @@ fun HomeScreen(
     var firstPlaylistComposed by remember { mutableStateOf(false) }
     val restorer = rememberScreenFocusRestorer()
     var topHasFocus by remember { mutableStateOf(false) }
+    // 长按歌单卡片后待确认的置顶/取消置顶操作
+    var pendingPin by remember { mutableStateOf<Playlist?>(null) }
 
     ListBackToTopHandler(
         listState = listState,
@@ -168,9 +187,15 @@ fun HomeScreen(
             else -> {
                 val displayPlaylists = remember(uiState) {
                     val lists = mutableListOf<Playlist>()
+                    // 全部曲库虚拟歌单固定第一格
+                    lists.add(AllSongsPlaylist.playlist(uiState.allSongs))
                     lists.add(Playlist(id = "default", name = "默认列表", songs = uiState.defaultSongs))
                     lists.add(Playlist(id = "love", name = "我的收藏", songs = uiState.loveSongs))
-                    lists.addAll(uiState.playlists)
+                    // 自定义歌单：置顶的排前面
+                    val custom = uiState.playlists
+                    val pinned = uiState.pinnedIds
+                    lists.addAll(custom.filter { it.id in pinned })
+                    lists.addAll(custom.filterNot { it.id in pinned })
                     lists
                 }
                 LazyColumn(
@@ -194,14 +219,20 @@ fun HomeScreen(
                                         onDispose { firstPlaylistComposed = false }
                                     }
                                 }
+                                val isVirtual = AllSongsPlaylist.isAllSongs(playlist.id)
+                                val isPinned = playlist.id in uiState.pinnedIds
                                 PlaylistGridCard(
                                     playlist = playlist,
                                     songCovers = playlistCovers[playlist.id.orEmpty()].orEmpty(),
                                     onNeedSongCovers = viewModel::ensurePlaylistCovers,
+                                    subtitle = if (isVirtual) uiState.allSongsSubtitle else null,
+                                    isPinned = isPinned,
+                                    pinnable = !isVirtual && playlist.id != "default" && playlist.id != "love",
                                     onClick = {
                                         restorer.record(pk)
                                         onPlaylistClick(playlist)
                                     },
+                                    onLongPress = { pendingPin = playlist },
                                     modifier = Modifier
                                         .width(140.dp)
                                         .restorableFocus(restorer, pk)
@@ -225,6 +256,19 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    pendingPin?.let { playlist ->
+        val isPinned = playlist.id in uiState.pinnedIds
+        PinConfirmDialog(
+            title = if (isPinned) "取消置顶「${playlist.name.orEmpty()}」？" else "置顶「${playlist.name.orEmpty()}」？",
+            message = if (isPinned) "该歌单将回到原位置" else "置顶后歌单将显示在列表最前（最多 ${PreferencesDataStore.MAX_PINNED_PLAYLISTS} 个）",
+            onConfirm = {
+                playlist.id?.let { viewModel.togglePin(it) }
+                pendingPin = null
+            },
+            onDismiss = { pendingPin = null }
+        )
     }
 }
 
@@ -348,7 +392,11 @@ private fun PlaylistGridCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     songCovers: List<String> = emptyList(),
-    onNeedSongCovers: ((Playlist) -> Unit)? = null
+    onNeedSongCovers: ((Playlist) -> Unit)? = null,
+    subtitle: String? = null,
+    isPinned: Boolean = false,
+    pinnable: Boolean = true,
+    onLongPress: () -> Unit = {}
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
@@ -356,6 +404,11 @@ private fun PlaylistGridCard(
         animationSpec = tween(150),
         label = "playlistGridScale"
     )
+    // TV 长按：确认键按下 400ms 判定为长按置顶，短按走 onClick。
+    // 不能用 combinedClickable（其按键处理先于 onPreviewKeyEvent 消费确认键）。
+    var longPressTriggered by remember { mutableStateOf(false) }
+    var timerJob by remember { mutableStateOf<Job?>(null) }
+    val scope = rememberCoroutineScope()
 
     Column(
         modifier = modifier
@@ -370,8 +423,47 @@ private fun PlaylistGridCard(
                     3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp)
                 ) else Modifier
             )
-            .onFocusChanged { isFocused = it.isFocused }
-            .clickable { onClick() }
+            .onPreviewKeyEvent { event ->
+                if (!pinnable) return@onPreviewKeyEvent false
+                val isConfirm = event.key == Key.Enter || event.key == Key.DirectionCenter
+                if (!isConfirm) return@onPreviewKeyEvent false
+                when (event.type) {
+                    KeyEventType.KeyDown -> {
+                        if (event.nativeKeyEvent.repeatCount == 0) {
+                            longPressTriggered = false
+                            timerJob = scope.launch {
+                                delay(LONG_PRESS_DELAY_MS)
+                                if (!longPressTriggered) {
+                                    longPressTriggered = true
+                                    onLongPress()
+                                }
+                            }
+                        }
+                        true
+                    }
+                    KeyEventType.KeyUp -> {
+                        if (!isFocused) return@onPreviewKeyEvent false
+                        timerJob?.cancel()
+                        timerJob = null
+                        if (!longPressTriggered) onClick()
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .onFocusChanged {
+                isFocused = it.isFocused
+                if (!it.isFocused) {
+                    timerJob?.cancel()
+                    timerJob = null
+                }
+            }
+            .then(
+                if (pinnable) Modifier.pointerInput(playlist.id) {
+                    detectTapGestures(onTap = { onClick() }, onLongPress = { onLongPress() })
+                } else Modifier.clickable { onClick() }
+            )
+            .focusable()
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -389,6 +481,9 @@ private fun PlaylistGridCard(
                 onNeedSongCovers = onNeedSongCovers,
                 modifier = Modifier.fillMaxSize()
             )
+            if (isPinned) {
+                PinBadge(modifier = Modifier.align(Alignment.TopStart).padding(6.dp))
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text(
@@ -400,7 +495,7 @@ private fun PlaylistGridCard(
             color = MaterialTheme.colorScheme.onBackground
         )
         Text(
-            text = listOfNotNull(
+            text = subtitle ?: listOfNotNull(
                 playlist.count.takeIf { it > 0 }?.let { "$it 首" },
                 playlist.formattedPlayCount.takeIf { it.isNotEmpty() }?.let { "播放 $it" }
             ).joinToString(" · ").ifEmpty { playlist.creatorName ?: "" },
@@ -411,6 +506,8 @@ private fun PlaylistGridCard(
         )
     }
 }
+
+private const val LONG_PRESS_DELAY_MS = 400L
 
 @Composable
 private fun ArtistRow(
@@ -546,6 +643,93 @@ private fun ArtistRow(
     }
 }
 
+/** 置顶/取消置顶确认弹窗：默认焦点落「取消」，吞掉长按残留的确认键事件避免一闪而过 */
+@Composable
+private fun PinConfirmDialog(
+    title: String,
+    message: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val cancelFocus = remember { FocusRequester() }
+    var sawFreshKeyDown by remember { mutableStateOf(false) }
+    var swallowKeyUp by remember { mutableStateOf(false) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.5f)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .onPreviewKeyEvent { event ->
+                    val isConfirm = event.key == Key.Enter || event.key == Key.DirectionCenter
+                    if (!isConfirm) return@onPreviewKeyEvent false
+                    when (event.type) {
+                        KeyEventType.KeyDown -> {
+                            if (event.nativeKeyEvent.repeatCount == 0) {
+                                sawFreshKeyDown = true
+                                false
+                            } else {
+                                swallowKeyUp = true
+                                true
+                            }
+                        }
+                        KeyEventType.KeyUp -> {
+                            val shouldSwallow = !sawFreshKeyDown || swallowKeyUp
+                            sawFreshKeyDown = false
+                            swallowKeyUp = false
+                            shouldSwallow
+                        }
+                        else -> false
+                    }
+                }
+                .padding(horizontal = 36.dp, vertical = 28.dp)
+        ) {
+            Text(text = title, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground)
+            Spacer(Modifier.height(12.dp))
+            Text(text = message, fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))
+            Spacer(Modifier.height(24.dp))
+            Row(
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                DialogChoice("取消", cancelFocus, onDismiss)
+                DialogChoice("确认", null, onConfirm)
+            }
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { cancelFocus.requestFocus() } }
+}
+
+@Composable
+private fun DialogChoice(text: String, focusRequester: FocusRequester?, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Text(
+        text = text,
+        fontSize = 15.sp,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                if (focused) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                else MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+            )
+            .then(
+                if (focused) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp))
+                else Modifier
+            )
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable { onClick() }
+            .padding(horizontal = 28.dp, vertical = 10.dp)
+    )
+}
 @Composable
 private fun AlbumRow(
     item: LibraryAlbumItem,
