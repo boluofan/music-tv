@@ -78,7 +78,7 @@ fun MvCenterScreen(
                     Text("输入 / 搜索", color = MaterialTheme.colorScheme.primary, modifier = Modifier.tvFocusable(onClick = { showKeyboard = true }))
                 }
                 Spacer(Modifier.width(10.dp))
-                Text("搜索", color = MaterialTheme.colorScheme.primary, modifier = Modifier.tvFocusable(onClick = { if (state.query.isNotBlank()) viewModel.search() }.takeIf { state.query.isNotBlank() } ?: { showKeyboard = true }).padding(10.dp))
+                Text("搜索", color = MaterialTheme.colorScheme.primary, modifier = Modifier.tvFocusable(onClick = { if (state.query.isNotBlank()) viewModel.search() else showKeyboard = true }).padding(10.dp))
                 Text("↻", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.tvFocusable(onClick = viewModel::refresh).padding(8.dp))
             }
 
