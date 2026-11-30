@@ -33,8 +33,8 @@ data class MvCenterUiState(
     val isLoadingMore: Boolean = false,
     val error: String? = null
 ) {
-    val supportsArea: Boolean get() = source == "all" || source == "wy" || source == "tx"
-    val supportsChannel: Boolean get() = source == "all" || source == "wy"
+    val supportsArea: Boolean get() = source == "wy" || source == "tx"
+    val supportsChannel: Boolean get() = source == "wy"
 }
 
 @HiltViewModel
