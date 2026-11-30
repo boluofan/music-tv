@@ -3,6 +3,8 @@ package top.boluofan.musictv.ui.mv
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -24,6 +26,7 @@ data class MvCenterUiState(
     val area: String = "",
     val channel: String = "first",
     val query: String = "",
+    val tips: List<String> = emptyList(),
     val searchMode: MvSearchMode = MvSearchMode.SONG,
     val isSearchResult: Boolean = false,
     val page: Int = 1,
@@ -42,11 +45,30 @@ class MvCenterViewModel @Inject constructor() : ViewModel() {
     private val _uiState = MutableStateFlow(MvCenterUiState())
     val uiState: StateFlow<MvCenterUiState> = _uiState.asStateFlow()
     private var requestId = 0
+    private var tipJob: Job? = null
 
     init { loadFirstPage() }
 
     fun onQueryChanged(value: String) {
-        _uiState.value = _uiState.value.copy(query = value)
+        val current = _uiState.value
+        _uiState.value = current.copy(query = value, tips = if (value.isBlank()) emptyList() else current.tips)
+        tipJob?.cancel()
+        val keyword = value.trim()
+        if (keyword.isNotEmpty()) {
+            val source = current.source
+            tipJob = viewModelScope.launch {
+                delay(300)
+                runCatching { ApiClient.getMusicApi().getTipSearch(keyword, source) }
+                    .onSuccess { result ->
+                        val latest = _uiState.value
+                        if (latest.query.trim() == keyword && latest.source == source) {
+                            _uiState.value = latest.copy(tips = result.orEmpty())
+                        }
+                    }
+            }
+        } else {
+            _uiState.value = _uiState.value.copy(tips = emptyList())
+        }
     }
 
     fun selectSearchMode(mode: MvSearchMode) {
@@ -58,8 +80,10 @@ class MvCenterViewModel @Inject constructor() : ViewModel() {
     fun selectSource(source: String) {
         val old = _uiState.value
         if (old.source == source) return
+        tipJob?.cancel()
         _uiState.value = old.copy(
             source = source,
+            tips = emptyList(),
             area = if (source == "wy" || source == "tx" || source == "all") old.area else "",
             channel = if (source == "wy" || source == "all") old.channel else "first",
             isSearchResult = false,
