@@ -354,28 +354,42 @@ fun TvApp(
         LocalTabBarBridge provides tabBarBridge,
         LocalPlayerBarBridge provides playerBarBridge,
         LocalPageScrollBridge provides pageScrollBridge,
-        LocalMvPlaybackBridge provides { music, mv ->
+        LocalMvPlaybackBridge provides { queue, startIndex ->
             scope.launch {
-                val source = music.source.orEmpty()
-                val mvId = mv.mvId
-                    ?: music.mvId
-                    ?: mv.mvList?.firstOrNull()?.id
-                    ?: music.mvList?.firstOrNull()?.id
-                    ?: runCatching {
-                        ApiClient.getMusicApi().getSongMvs(
-                            source = source,
-                            songmid = music.songId,
-                            name = music.name.orEmpty(),
-                            singer = music.singer.orEmpty()
-                        ).list?.firstOrNull()?.id
-                    }.getOrNull()
-                if (!mvId.isNullOrBlank()) {
+                val playable = mutableListOf<Triple<String, String, String>>()
+                queue.forEach { entry ->
+                    val music = entry.music
+                    val source = music.source.orEmpty()
+                    val mv = entry.mv
+                    val mvId = mv.mvId
+                        ?: music.mvId
+                        ?: mv.mvList?.firstOrNull()?.id
+                        ?: music.mvList?.firstOrNull()?.id
+                        ?: runCatching {
+                            ApiClient.getMusicApi().getSongMvs(
+                                source = source,
+                                songmid = music.songId,
+                                name = music.name.orEmpty(),
+                                singer = music.singer.orEmpty()
+                            ).list?.firstOrNull()?.id
+                        }.getOrNull()
+                    if (!mvId.isNullOrBlank()) {
+                        playable += Triple(source, mvId, music.name.orEmpty() + "\u0000" + music.singer.orEmpty())
+                    }
+                }
+                if (playable.isNotEmpty()) {
+                    val clicked = queue.getOrNull(startIndex)?.music
+                    val resolvedStart = playable.indexOfFirst { item ->
+                        item.first == clicked?.source.orEmpty() &&
+                            item.third.substringBefore("\u0000") == clicked?.name.orEmpty()
+                    }.coerceAtLeast(0)
                     context.startActivity(
                         Intent(context, MvPlaybackActivity::class.java).apply {
-                            putExtra(MvPlaybackActivity.EXTRA_SOURCE, source)
-                            putExtra(MvPlaybackActivity.EXTRA_ID, mvId)
-                            putExtra(MvPlaybackActivity.EXTRA_NAME, music.name.orEmpty())
-                            putExtra(MvPlaybackActivity.EXTRA_ARTIST, music.singer.orEmpty())
+                            putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_SOURCES, ArrayList(playable.map { it.first }))
+                            putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_IDS, ArrayList(playable.map { it.second }))
+                            putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_NAMES, ArrayList(playable.map { it.third.substringBefore("\u0000") }))
+                            putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_ARTISTS, ArrayList(playable.map { it.third.substringAfter("\u0000") }))
+                            putExtra(MvPlaybackActivity.EXTRA_QUEUE_INDEX, resolvedStart)
                         }
                     )
                 }
