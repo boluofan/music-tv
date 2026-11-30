@@ -6,6 +6,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -25,6 +28,12 @@ object MvAvailabilityRepository {
     private val cache = mutableMapOf<String, MvCheckResult>()
     private val pending = linkedMapOf<String, Pair<MvCheckInput, CompletableDeferred<MvCheckResult?>>>()
     private var flushJob: Job? = null
+
+    suspend fun checkAll(songs: List<MusicInfo>): List<Pair<MusicInfo, MvCheckResult>> = coroutineScope {
+        songs.map { music -> async { music to check(music) } }
+            .awaitAll()
+            .mapNotNull { (music, result) -> result?.takeIf { it.hasMv == true }?.let { music to it } }
+    }
 
     suspend fun check(music: MusicInfo): MvCheckResult? {
         val source = music.source.orEmpty().lowercase()
