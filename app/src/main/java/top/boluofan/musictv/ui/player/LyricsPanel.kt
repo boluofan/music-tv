@@ -35,8 +35,12 @@ fun LyricsPanel(
     currentPosition: Long,
     modifier: Modifier = Modifier,
     highlightColor: Color = PlayerColors.TextPrimary,
-    fontSize: Int = 30
+    fontSize: Int = 30,
+    /** 高亮行距歌词容器顶部的 dp；null = 保持居中（屏保/经典皮肤）。 */
+    focusTopDp: Int? = null
 ) {
+    val focusTop = focusTopDp?.dp
+    val bottomPad = if (focusTopDp == null) 200.dp else 440.dp
     val listState = rememberLazyListState()
 
     val activeSize = fontSize.sp
@@ -66,8 +70,9 @@ fun LyricsPanel(
         LazyColumn(
             state = listState,
             modifier = modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.Center,
-            contentPadding = PaddingValues(vertical = 200.dp)
+            verticalArrangement = if (focusTop == null) Arrangement.Center else Arrangement.Top,
+            contentPadding = if (focusTop == null) PaddingValues(vertical = 200.dp)
+            else PaddingValues(top = focusTop, bottom = bottomPad)
         ) {
             itemsIndexed(lyrics) { index, line ->
                 val isActive = index == currentIndex
