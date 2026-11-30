@@ -678,7 +678,7 @@ fun PlayerScreen(
                     when {
                         uiState.isMvLoading -> CircularProgressIndicator()
                         uiState.mvError != null -> Text(
-                            text = uiState.mvError,
+                            text = uiState.mvError.orEmpty(),
                             color = MaterialTheme.colorScheme.error,
                             fontSize = 16.sp
                         )

@@ -243,15 +243,15 @@ class DiscoverViewModel @Inject constructor() : ViewModel() {
                             while (true) {
                                 val line = reader.readLine() ?: break
                                 if (line.isBlank()) continue
-                                val row = JsonParser.parseString(line).asJsonObject
-                                when (row.get("key")?.asString) {
+                                val row = gson.fromJson(line, com.google.gson.JsonObject::class.java)
+                                when (row.get("key")?.getAsString()) {
                                     "mvs" -> {
                                         val parsed: List<DiscoverMv> =
-                                            gson.fromJson(row.get("data"), listType) ?: emptyList()
+                                            gson.fromJson<List<DiscoverMv>>(row.get("data").toString(), listType) ?: emptyList()
                                         items.addAll(parsed)
                                     }
                                     "_error" -> throw IllegalStateException(
-                                        row.get("error")?.asString ?: "MV 专区加载失败"
+                                        row.get("error")?.getAsString() ?: "MV 专区加载失败"
                                     )
                                 }
                             }
