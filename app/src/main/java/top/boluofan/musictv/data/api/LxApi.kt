@@ -17,6 +17,7 @@ import top.boluofan.musictv.data.model.ListData
 import top.boluofan.musictv.data.model.LoginResponse
 import top.boluofan.musictv.data.model.LyricInfo
 import top.boluofan.musictv.data.model.MusicInfo
+import top.boluofan.musictv.data.model.DiscoverMvPageResponse
 import top.boluofan.musictv.data.model.MusicUrlResponse
 import top.boluofan.musictv.data.model.SongMvListResponse
 import top.boluofan.musictv.data.model.MvPlayResponse
@@ -109,6 +110,16 @@ interface LxMusicApi {
         @Query("limit") limit: Int,
         @Query("type") type: String = "playlist"
     ): SearchEnvelope<Playlist>
+
+    /** MV 专区列表。type 必须显式传入：first / toplist / exclusive。 */
+    @GET("discover/explore")
+    suspend fun getDiscoverMvs(
+        @Query("kind") kind: String = "mvs",
+        @Query("source") source: String,
+        @Query("area") area: String = "",
+        @Query("type") type: String = "first",
+        @Query("page") page: Int = 1
+    ): DiscoverMvPageResponse
 
     /** 查询歌曲关联 MV；LXServer 支持 wy/tx/kg/kw/mg 五个平台。 */
     @GET("mv/list")
