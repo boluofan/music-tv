@@ -123,3 +123,14 @@ data class DiscoverMv(
     @SerializedName("duration") val duration: Int? = null,
     @SerializedName("source") val source: String
 )
+
+
+/** LXServer /api/music/discover/explore?kind=mvs 的分页响应。 */
+data class DiscoverMvPageResponse(
+    @SerializedName("kind") val kind: String? = null,
+    @SerializedName("source") val source: String? = null,
+    @SerializedName("area") val area: String? = null,
+    @SerializedName("type") val type: String? = null,
+    @SerializedName("page") val page: Int = 1,
+    @SerializedName("list") val list: List<DiscoverMv>? = null
+)
