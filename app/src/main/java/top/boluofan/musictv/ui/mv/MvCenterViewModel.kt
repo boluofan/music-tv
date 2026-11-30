@@ -169,10 +169,10 @@ class MvCenterViewModel @Inject constructor() : ViewModel() {
 
     private suspend fun searchArtistMvs(source: String, keyword: String): List<DiscoverMv> = coroutineScope {
         val artists = ApiClient.getMusicApi().searchSingers(keyword, source, page = 1, limit = 6).list.orEmpty()
-        artists.take(4).map { artist ->
+        artists.take(2).map { artist ->
             async {
                 val artistId = artist.id ?: return@async emptyList()
-                val songs = ApiClient.getMusicApi().getArtistSongs(source, artistId).take(4)
+                val songs = ApiClient.getMusicApi().getArtistSongs(source, artistId).take(3)
                 songs.map { song ->
                     async {
                         ApiClient.getMusicApi().getSongMvs(
