@@ -71,6 +71,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import top.boluofan.musictv.domain.KeyMappingManager
 import top.boluofan.musictv.domain.MappingTarget
 import top.boluofan.musictv.ui.components.AdaptiveCoverBackground
+import top.boluofan.musictv.ui.components.CoverImage
 import top.boluofan.musictv.ui.components.tvFocusable
 import top.boluofan.musictv.ui.karaoke.KaraokePlayerScreen
 import top.boluofan.musictv.ui.karaoke.KaraokeQueueList
