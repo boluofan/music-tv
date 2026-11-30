@@ -45,7 +45,7 @@ import top.boluofan.musictv.ui.components.CoverImage
 import top.boluofan.musictv.ui.components.sourceLabel
 import top.boluofan.musictv.ui.components.tvFocusable
 
-private val MV_SOURCE_OPTIONS = listOf("all", "wy", "tx", "kw")
+private val MV_SOURCE_OPTIONS = listOf("all", "wy", "kw", "tx")
 private val MV_AREA_OPTIONS = listOf("" to "全部", "内地" to "内地", "港台" to "港台", "欧美" to "欧美", "日本" to "日本", "韩国" to "韩国")
 private val MV_CHANNEL_OPTIONS = listOf("first" to "最新 MV", "toplist" to "MV 排行榜", "exclusive" to "网易出品")
 
@@ -144,14 +144,11 @@ fun MvCenterScreen(
                         }
                     }
                 }
-                if (state.isSearchResult) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MvFilterChip("按歌名", state.searchMode == MvSearchMode.SONG) { viewModel.selectSearchMode(MvSearchMode.SONG) }
-                        MvFilterChip("按歌手", state.searchMode == MvSearchMode.ARTIST) { viewModel.selectSearchMode(MvSearchMode.ARTIST) }
-                    }
-                } else {
-                    Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("搜索类型：", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 13.sp)
+                    MvFilterChip("歌名", state.searchMode == MvSearchMode.SONG) { viewModel.selectSearchMode(MvSearchMode.SONG) }
+                    MvFilterChip("歌手", state.searchMode == MvSearchMode.ARTIST) { viewModel.selectSearchMode(MvSearchMode.ARTIST) }
                 }
 
                 when {
