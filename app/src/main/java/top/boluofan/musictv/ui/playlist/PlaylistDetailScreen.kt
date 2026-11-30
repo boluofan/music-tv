@@ -242,6 +242,7 @@ fun PlaylistDetailScreen(
                                 // 全部曲库：只读展示，右侧为加歌到我的歌单
                                 SongListItem(
                                     music = music,
+                                    mvQueueSongs = uiState.songs,
                                     index = index,
                                     onClick = { onSongClick(uiState.songs, index) },
                                     onAddToPlaylist = { addToPlaylistViewModel.show(music) },
@@ -251,6 +252,7 @@ fun PlaylistDetailScreen(
                                 // 我的歌单：右侧为移除按钮
                                 SongListItem(
                                     music = music,
+                                    mvQueueSongs = uiState.songs,
                                     index = index,
                                     onClick = { onSongClick(uiState.songs, index) },
                                     favoriteMode = SongItemFavoriteMode.REMOVE,
@@ -261,6 +263,7 @@ fun PlaylistDetailScreen(
                                 // 服务器歌单：右侧为加歌到我的歌单按钮
                                 SongListItem(
                                     music = music,
+                                    mvQueueSongs = uiState.songs,
                                     index = index,
                                     onClick = { onSongClick(uiState.songs, index) },
                                     onAddToPlaylist = { addToPlaylistViewModel.show(music) },
