@@ -15,7 +15,10 @@ data class MusicInfo(
     @SerializedName("hash") val hash: String? = null,
     @SerializedName("copyrightId") val copyrightId: String? = null,
     @SerializedName("types") val types: List<QualityInfo>? = null,
-    @SerializedName("meta") val meta: MusicMeta? = null
+    @SerializedName("meta") val meta: MusicMeta? = null,
+    @SerializedName("hasMv") val hasMv: Boolean? = null,
+    @SerializedName("mvId") val mvId: String? = null,
+    @SerializedName("mvList") val mvList: List<MvCheckMvItem>? = null
 ) {
     val picUrl: String?
         get() = img ?: meta?.picUrl
