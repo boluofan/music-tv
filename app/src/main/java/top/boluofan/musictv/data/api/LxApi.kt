@@ -21,6 +21,8 @@ import top.boluofan.musictv.data.model.DiscoverMvPageResponse
 import top.boluofan.musictv.data.model.MusicUrlResponse
 import top.boluofan.musictv.data.model.SongMvListResponse
 import top.boluofan.musictv.data.model.MvPlayResponse
+import top.boluofan.musictv.data.model.MvCheckRequest
+import top.boluofan.musictv.data.model.MvCheckResponse
 import top.boluofan.musictv.data.model.SimpleResponse
 import top.boluofan.musictv.data.model.SongListDetailResponse
 import top.boluofan.musictv.data.model.SongListPageResponse
@@ -131,6 +133,10 @@ interface LxMusicApi {
         @Query("mvId") mvId: String? = null,
         @Query("mvList") mvList: String? = null
     ): SongMvListResponse
+
+    /** 批量探测歌曲是否存在 MV，单次最多 60 首。 */
+    @POST("mv/check")
+    suspend fun checkSongsMv(@Body body: MvCheckRequest): MvCheckResponse
 
     /** 获取 MV 播放地址、默认最高画质和所有可选清晰度。 */
     @GET("mv/url")
