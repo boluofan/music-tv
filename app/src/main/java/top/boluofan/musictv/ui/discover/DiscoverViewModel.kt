@@ -2,8 +2,6 @@ package top.boluofan.musictv.ui.discover
 
 import androidx.lifecycle.ViewModel
 import com.google.gson.Gson
-import com.google.gson.JsonParser
-import com.google.gson.reflect.TypeToken
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -237,7 +235,6 @@ class DiscoverViewModel @Inject constructor() : ViewModel() {
                 withContext(Dispatchers.IO) {
                     ApiClient.getMusicApi().getDiscoverStream(source, "mvs").use { body ->
                         val gson = Gson()
-                        val listType = object : TypeToken<List<DiscoverMv>>() {}.type
                         val items = mutableListOf<DiscoverMv>()
                         body.charStream().buffered().use { reader ->
                             while (true) {
@@ -246,9 +243,13 @@ class DiscoverViewModel @Inject constructor() : ViewModel() {
                                 val row = gson.fromJson(line, com.google.gson.JsonObject::class.java)
                                 when (row.get("key")?.getAsString()) {
                                     "mvs" -> {
-                                        val parsed: List<DiscoverMv> =
-                                            gson.fromJson<List<DiscoverMv>>(row.get("data").toString(), listType) ?: emptyList()
-                                        items.addAll(parsed)
+                                        // 逐条按具体模型解析，避免 release/R8 下 Gson TypeToken
+                                        // 的泛型签名被优化后抛出 "Missing type parameter"。
+                                        row.get("data")?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { element ->
+                                            if (element.isJsonObject) {
+                                                items.add(gson.fromJson(element, DiscoverMv::class.java))
+                                            }
+                                        }
                                     }
                                     "_error" -> throw IllegalStateException(
                                         row.get("error")?.getAsString() ?: "MV 专区加载失败"
