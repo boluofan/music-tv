@@ -72,10 +72,13 @@ fun KaraokeControlBar(
     queueButtonFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier
 ) {
+    // K 歌控制栏长期显示，使用更通透的渐变，避免遮挡演唱画面
+    val barShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(PlayerColors.BarBackground)
+            .background(PlayerColors.PersistentBarBackgroundBrush, barShape)
+            .border(1.dp, PlayerColors.BarBorder, barShape)
             .padding(horizontal = 48.dp, vertical = 16.dp)
     ) {
         val progress = if (uiState.duration > 0) {

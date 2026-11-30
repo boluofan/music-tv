@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -166,6 +167,9 @@ fun ControlBar(
     onRefreshLyrics: () -> Unit = {},
     onToggleSound: (() -> Unit)? = null,
     onEnterKaraokeMode: () -> Unit = {},
+    onCycleSkin: () -> Unit = {},
+    showSkinButton: Boolean = false,
+    currentSkin: PlayerSkin = PlayerSkin.POSTER,
     onOpenMv: () -> Unit = {},
     soundButtonFocusRequester: FocusRequester? = null,
     micButtonFocusRequester: FocusRequester? = null,
@@ -173,9 +177,16 @@ fun ControlBar(
     playPauseFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier
 ) {
+    val barShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val barBrush = if (uiState.controlsPersistent) {
+        PlayerColors.PersistentBarBackgroundBrush
+    } else {
+        PlayerColors.BarBackgroundBrush
+    }
     Column(
         modifier = modifier
-            .background(PlayerColors.BarBackground)
+            .background(barBrush, barShape)
+            .border(1.dp, PlayerColors.BarBorder, barShape)
             .padding(horizontal = 48.dp, vertical = 16.dp)
     ) {
         val progress = if (uiState.duration > 0) {
@@ -252,6 +263,13 @@ fun ControlBar(
             )
             TransportButton(Icons.AutoMirrored.Rounded.QueueMusic, "播放队列", onToggleQueue)
             TransportButton(Icons.Rounded.Mic, "K 歌模式", onEnterKaraokeMode, focusRequester = micButtonFocusRequester)
+            if (showSkinButton) {
+                TransportButton(
+                    Icons.Rounded.Style,
+                    if (currentSkin == PlayerSkin.CLASSIC) "切换皮肤（当前：经典大屏）" else "切换皮肤（当前：海报）",
+                    onCycleSkin
+                )
+            }
             TransportButton(Icons.Rounded.OndemandVideo, "观看 MV", onOpenMv)
             if (onToggleSound != null) {
                 TransportButton(
