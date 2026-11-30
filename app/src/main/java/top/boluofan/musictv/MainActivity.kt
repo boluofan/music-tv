@@ -433,7 +433,7 @@ fun TvApp(
                                         putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_SOURCES, ArrayList(queue.map { it.source }))
                                         putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_NAMES, ArrayList(queue.map { it.name }))
                                         putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_ARTISTS, ArrayList(queue.map { it.artist.orEmpty() }))
-                                        putIntExtra(MvPlaybackActivity.EXTRA_QUEUE_INDEX, index)
+                                        putExtra(MvPlaybackActivity.EXTRA_QUEUE_INDEX, index)
                                     }
                                 )
                             }
