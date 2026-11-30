@@ -62,7 +62,7 @@ import top.boluofan.musictv.data.api.ApiClient
 import top.boluofan.musictv.data.model.MvPlayDetail
 import top.boluofan.musictv.domain.PlayerController
 import top.boluofan.musictv.ui.components.tvFocusable
-import top.boluofan.musictv.ui.player.PlayerColors
+import top.boluofan.musictv.ui.theme.PlayerColors
 import top.boluofan.musictv.ui.player.SeekBar
 import top.boluofan.musictv.ui.player.TransportButton
 import top.boluofan.musictv.ui.player.formatTime
