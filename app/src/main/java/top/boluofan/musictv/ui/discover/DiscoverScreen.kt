@@ -55,7 +55,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.ensureActive
 import top.boluofan.musictv.data.model.BoardItem
+import top.boluofan.musictv.data.model.DiscoverMv
 import top.boluofan.musictv.data.model.Playlist
+import top.boluofan.musictv.ui.components.CoverImage
 import top.boluofan.musictv.ui.components.PlaylistCover
 import top.boluofan.musictv.ui.components.sourceLabel
 import top.boluofan.musictv.ui.components.tvFocusable
@@ -68,12 +70,14 @@ import top.boluofan.musictv.ui.navigation.restorableFocus
 import top.boluofan.musictv.ui.theme.SelectedFocusBorder
 
 private val SOURCES = listOf("tx", "kw", "kg", "wy", "mg").map { it to sourceLabel(it) }
+private val MV_SOURCES = listOf("tx", "wy", "kw").map { it to sourceLabel(it) }
 
 @Composable
 fun DiscoverScreen(
     viewModel: DiscoverViewModel = hiltViewModel(),
     onPlaylistClick: (Playlist) -> Unit = {},
-    onBoardClick: (BoardItem, String) -> Unit = { _, _ -> }
+    onBoardClick: (BoardItem, String) -> Unit = { _, _ -> },
+    onMvClick: (DiscoverMv) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -158,7 +162,7 @@ fun DiscoverScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.width(88.dp).padding(top = sourceTopPadding)
             ) {
-                SOURCES.forEach { (code, name) ->
+                (if (uiState.section == DiscoverSection.MV) MV_SOURCES else SOURCES).forEach { (code, name) ->
                     SourceChip(
                         label = name,
                         isSelected = uiState.source == code,
@@ -195,6 +199,11 @@ fun DiscoverScreen(
                             listState = listState,
                             restorer = restorer,
                             onBoardClick = { board -> onBoardClick(board, uiState.source) }
+                        )
+                        DiscoverSection.MV -> MvContent(
+                            uiState = uiState,
+                            listState = listState,
+                            onMvClick = onMvClick
                         )
                     }
                 }
@@ -290,6 +299,7 @@ private fun LeaderboardContent(
                         val pk = "board:${board.bangid ?: board.id ?: ""}"
                         BoardCard(
                             board = board,
+                            coverUrl = uiState.boardCovers[board.bangid ?: board.id ?: ""],
                             onClick = {
                                 restorer.record(pk)
                                 onBoardClick(board)
@@ -306,6 +316,75 @@ private fun LeaderboardContent(
                             "该平台暂无榜单",
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MvContent(
+    uiState: DiscoverUiState,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    onMvClick: (DiscoverMv) -> Unit
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val cardWidth = 190.dp
+        val columns = maxOf(1, ((maxWidth + 14.dp) / (cardWidth + 14.dp)).toInt())
+        LazyColumn(
+            state = listState,
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp)
+        ) {
+            val rows = uiState.mvs.chunked(columns)
+            items(rows.size) { rowIndex ->
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    rows[rowIndex].forEach { mv ->
+                        Column(
+                            modifier = Modifier
+                                .width(cardWidth)
+                                .clip(RoundedCornerShape(12.dp))
+                                .tvFocusable(cornerRadius = 12.dp, onClick = { onMvClick(mv) })
+                                .padding(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(16f / 9f)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                            ) {
+                                CoverImage(
+                                    url = mv.img,
+                                    contentDescription = mv.name,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = mv.name,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = listOfNotNull(mv.artist, sourceLabel(mv.source)).joinToString(" · "),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+            if (uiState.mvs.isEmpty()) {
+                item {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 60.dp), contentAlignment = Alignment.Center) {
+                        Text("该平台暂无 MV 推荐", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
                     }
                 }
             }
@@ -539,6 +618,7 @@ private fun PlaylistCard(
 @Composable
 private fun BoardCard(
     board: BoardItem,
+    coverUrl: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -578,12 +658,21 @@ private fun BoardCard(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Rounded.MusicNote,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
-                modifier = Modifier.size(44.dp)
-            )
+            if (coverUrl != null) {
+                // 榜单第一首歌的封面；加载中/失败时 CoverImage 自带占位图标
+                CoverImage(
+                    url = coverUrl,
+                    contentDescription = board.name,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                    modifier = Modifier.size(44.dp)
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text(

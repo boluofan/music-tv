@@ -37,7 +37,7 @@ fun TvBottomNav(
     onScreenSelected: (Screen) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val tabs = remember { listOf(Screen.Home, Screen.Search, Screen.Discover, Screen.Settings) }
+    val tabs = remember { listOf(Screen.Home, Screen.Search, Screen.Discover, Screen.MvCenter, Screen.Settings) }
     val bridge = LocalTabBarBridge.current
 
     Row(

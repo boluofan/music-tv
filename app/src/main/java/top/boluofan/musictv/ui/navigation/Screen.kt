@@ -3,6 +3,7 @@ package top.boluofan.musictv.ui.navigation
 sealed class Screen(val route: String, val label: String) {
     object Home : Screen("home", "首页")
     object Discover : Screen("discover", "发现")
+    object MvCenter : Screen("mv_center", "MV 专区")
     object Search : Screen("search", "搜索")
     object Settings : Screen("settings", "设置")
     data class PlaylistDetail(val playlistId: String, val source: String? = null) : Screen("playlist_detail", "歌单详情")
@@ -17,7 +18,7 @@ sealed class Screen(val route: String, val label: String) {
     ) : Screen("album_detail", "专辑详情")
 
     companion object {
-        val all = listOf<Screen>(Home, Discover, Search, Settings)
+        val all = listOf<Screen>(Home, Search, Discover, MvCenter, Settings)
     }
 }
 

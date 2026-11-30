@@ -60,6 +60,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.boluofan.musictv.data.storage.PreferencesDataStore
+import top.boluofan.musictv.data.api.ApiClient
+import top.boluofan.musictv.ui.mv.MvPlaybackActivity
+import top.boluofan.musictv.ui.mv.MvCenterScreen
 import top.boluofan.musictv.data.storage.ResumeSnapshotStore
 import top.boluofan.musictv.domain.KeyMappingManager
 import top.boluofan.musictv.domain.MappingTarget
@@ -79,6 +82,7 @@ import top.boluofan.musictv.ui.discover.LeaderboardDetailScreen
 import top.boluofan.musictv.ui.home.HomeScreen
 import top.boluofan.musictv.ui.home.HomeViewModel
 import top.boluofan.musictv.ui.navigation.LocalPageScrollBridge
+import top.boluofan.musictv.ui.navigation.LocalMvPlaybackBridge
 import top.boluofan.musictv.ui.navigation.LocalPlayerBarBridge
 import top.boluofan.musictv.ui.navigation.LocalTabBarBridge
 import top.boluofan.musictv.ui.navigation.PageScrollBridge
@@ -349,7 +353,48 @@ fun TvApp(
     CompositionLocalProvider(
         LocalTabBarBridge provides tabBarBridge,
         LocalPlayerBarBridge provides playerBarBridge,
-        LocalPageScrollBridge provides pageScrollBridge
+        LocalPageScrollBridge provides pageScrollBridge,
+        LocalMvPlaybackBridge provides { queue, startIndex ->
+            scope.launch {
+                val playable = mutableListOf<Triple<String, String, String>>()
+                queue.forEach { entry ->
+                    val music = entry.music
+                    val source = music.source.orEmpty()
+                    val mv = entry.mv
+                    val mvId = mv.mvId
+                        ?: music.mvId
+                        ?: mv.mvList?.firstOrNull()?.id
+                        ?: music.mvList?.firstOrNull()?.id
+                        ?: runCatching {
+                            ApiClient.getMusicApi().getSongMvs(
+                                source = source,
+                                songmid = music.songId,
+                                name = music.name.orEmpty(),
+                                singer = music.singer.orEmpty()
+                            ).list?.firstOrNull()?.id
+                        }.getOrNull()
+                    if (!mvId.isNullOrBlank()) {
+                        playable += Triple(source, mvId, music.name.orEmpty() + "\u0000" + music.singer.orEmpty())
+                    }
+                }
+                if (playable.isNotEmpty()) {
+                    val clicked = queue.getOrNull(startIndex)?.music
+                    val resolvedStart = playable.indexOfFirst { item ->
+                        item.first == clicked?.source.orEmpty() &&
+                            item.third.substringBefore("\u0000") == clicked?.name.orEmpty()
+                    }.coerceAtLeast(0)
+                    context.startActivity(
+                        Intent(context, MvPlaybackActivity::class.java).apply {
+                            putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_SOURCES, ArrayList(playable.map { it.first }))
+                            putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_IDS, ArrayList(playable.map { it.second }))
+                            putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_NAMES, ArrayList(playable.map { it.third.substringBefore("\u0000") }))
+                            putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_ARTISTS, ArrayList(playable.map { it.third.substringAfter("\u0000") }))
+                            putExtra(MvPlaybackActivity.EXTRA_QUEUE_INDEX, resolvedStart)
+                        }
+                    )
+                }
+            }
+        }
     ) {
         Scaffold(
             bottomBar = {
@@ -410,6 +455,29 @@ fun TvApp(
                                         boardName = board.name ?: "榜单",
                                         source = source
                                     )
+                                )
+                            },
+                            onMvClick = { mv ->
+                                context.startActivity(
+                                    Intent(context, MvPlaybackActivity::class.java).apply {
+                                        putExtra(MvPlaybackActivity.EXTRA_SOURCE, mv.source)
+                                        putExtra(MvPlaybackActivity.EXTRA_ID, mv.id)
+                                        putExtra(MvPlaybackActivity.EXTRA_NAME, mv.name)
+                                        putExtra(MvPlaybackActivity.EXTRA_ARTIST, mv.artist.orEmpty())
+                                    }
+                                )
+                            }
+                        )
+                        Screen.MvCenter -> MvCenterScreen(
+                            onPlayQueue = { queue, index ->
+                                context.startActivity(
+                                    Intent(context, MvPlaybackActivity::class.java).apply {
+                                        putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_IDS, ArrayList(queue.map { it.id }))
+                                        putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_SOURCES, ArrayList(queue.map { it.source }))
+                                        putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_NAMES, ArrayList(queue.map { it.name }))
+                                        putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_ARTISTS, ArrayList(queue.map { it.artist.orEmpty() }))
+                                        putExtra(MvPlaybackActivity.EXTRA_QUEUE_INDEX, index)
+                                    }
                                 )
                             }
                         )
