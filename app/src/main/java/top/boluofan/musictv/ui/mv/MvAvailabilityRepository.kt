@@ -29,7 +29,7 @@ object MvAvailabilityRepository {
     suspend fun check(music: MusicInfo): MvCheckResult? {
         val source = music.source.orEmpty().lowercase()
         if (source !in setOf("wy", "tx", "kg", "kw", "mg")) return null
-        val songmid = music.songId.trim()
+        val songmid = music.songId.trim().replace(Regex("^(wy|tx|kg|kw|mg)_", RegexOption.IGNORE_CASE), "")
         if (songmid.isBlank()) return null
         val key = "$source:$songmid"
 
