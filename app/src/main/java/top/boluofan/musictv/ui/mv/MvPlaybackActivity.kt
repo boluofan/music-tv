@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -147,6 +148,7 @@ private fun MvPlaybackScreen(queue: List<MvQueueItem>, startIndex: Int, player: 
     var showControls by remember { mutableStateOf(true) }
     var interactionCount by remember { mutableIntStateOf(0) }
     var didSeekDuringPress by remember { mutableStateOf(false) }
+    val rootFocus = remember { FocusRequester() }
     val playPauseFocus = remember { FocusRequester() }
     val queueFocus = remember { FocusRequester() }
     val queueListState = rememberLazyListState(initialFirstVisibleItemIndex = startIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0)))
@@ -172,6 +174,10 @@ private fun MvPlaybackScreen(queue: List<MvQueueItem>, startIndex: Int, player: 
         } else if (showControls) {
             delay(100)
             runCatching { playPauseFocus.requestFocus() }
+        } else {
+            // 控制栏隐藏时由根容器接收遥控器按键，避免焦点停留在已隐藏的按钮上
+            delay(100)
+            runCatching { rootFocus.requestFocus() }
         }
     }
 
@@ -260,6 +266,8 @@ private fun MvPlaybackScreen(queue: List<MvQueueItem>, startIndex: Int, player: 
                     else -> false
                 }
             }
+            .focusRequester(rootFocus)
+            .focusable()
     ) {
         AndroidView(
             factory = { context -> PlayerView(context).apply { this.player = player; useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; setShutterBackgroundColor(android.graphics.Color.BLACK) } },
