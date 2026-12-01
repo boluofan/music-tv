@@ -144,6 +144,8 @@ private fun MvPlaybackScreen(queue: List<MvQueueItem>, startIndex: Int, player: 
     var selectedQuality by remember { mutableStateOf("") }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
+    // 记录当前已加载的队列项：切换 MV 时从头播放，切换清晰度时保留进度
+    var loadedQueueIndex by remember { mutableIntStateOf(-1) }
     var showQueue by remember { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(true) }
     var interactionCount by remember { mutableIntStateOf(0) }
@@ -213,7 +215,13 @@ private fun MvPlaybackScreen(queue: List<MvQueueItem>, startIndex: Int, player: 
     LaunchedEffect(currentDetail?.id, selectedUrl, currentDetail?.streamType) {
         val mv = currentDetail ?: return@LaunchedEffect
         val upstream = selectedUrl ?: return@LaunchedEffect
-        val resumeAt = if (player.currentMediaItem != null) player.currentPosition else 0L
+        val isNewQueueItem = loadedQueueIndex != currentIndex
+        val resumeAt = if (isNewQueueItem) 0L else player.currentPosition
+        if (isNewQueueItem) {
+            loadedQueueIndex = currentIndex
+            position = 0L
+            duration = 0L
+        }
         val proxyUrl = ApiClient.getMvProxyUrl(upstream)
         val hls = mv.streamType.equals("hls", true) || upstream.substringBefore('?').endsWith(".m3u8", true)
         val item = MediaItem.Builder().setUri(proxyUrl).apply { if (hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build()
