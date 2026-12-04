@@ -220,7 +220,7 @@ fun PlaylistDetailScreen(
                                     enabled = !uiState.addToUserListLoading
                                 )
                             }
-                            if (uiState.isUserList) {
+                            if (uiState.isUserList && !uiState.isVirtual) {
                                 ActionChip(
                                     icon = Icons.Rounded.Delete,
                                     label = "删除歌单",
@@ -238,10 +238,21 @@ fun PlaylistDetailScreen(
                         contentPadding = PaddingValues(vertical = 6.dp)
                     ) {
                         itemsIndexed(uiState.songs) { index, music ->
-                            if (source == null) {
+                            if (uiState.isVirtual) {
+                                // 全部曲库：只读展示，右侧为加歌到我的歌单
+                                SongListItem(
+                                    music = music,
+                                    mvQueueSongs = uiState.songs,
+                                    index = index,
+                                    onClick = { onSongClick(uiState.songs, index) },
+                                    onAddToPlaylist = { addToPlaylistViewModel.show(music) },
+                                    showAlbumInSubtitle = false
+                                )
+                            } else if (source == null) {
                                 // 我的歌单：右侧为移除按钮
                                 SongListItem(
                                     music = music,
+                                    mvQueueSongs = uiState.songs,
                                     index = index,
                                     onClick = { onSongClick(uiState.songs, index) },
                                     favoriteMode = SongItemFavoriteMode.REMOVE,
@@ -252,6 +263,7 @@ fun PlaylistDetailScreen(
                                 // 服务器歌单：右侧为加歌到我的歌单按钮
                                 SongListItem(
                                     music = music,
+                                    mvQueueSongs = uiState.songs,
                                     index = index,
                                     onClick = { onSongClick(uiState.songs, index) },
                                     onAddToPlaylist = { addToPlaylistViewModel.show(music) },

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.boluofan.musictv.data.api.ApiClient
+import top.boluofan.musictv.data.repository.AllSongsCache
 import top.boluofan.musictv.data.repository.AuthRepository
 import top.boluofan.musictv.data.repository.LoginFailureException
 import top.boluofan.musictv.data.storage.PreferencesDataStore
@@ -29,7 +30,8 @@ sealed class AuthState {
 @HiltViewModel
 class AuthViewModel @Inject constructor(
     private val authRepository: AuthRepository,
-    private val dataStore: PreferencesDataStore
+    private val dataStore: PreferencesDataStore,
+    private val allSongsCache: AllSongsCache
 ) : ViewModel() {
 
     private val _authState = MutableStateFlow<AuthState>(AuthState.Loading)
@@ -53,24 +55,34 @@ class AuthViewModel @Inject constructor(
     private val _configUrl = MutableStateFlow<String?>(null)
     val configUrl: StateFlow<String?> = _configUrl.asStateFlow()
 
-    private val _rememberMe = MutableStateFlow(false)
+    private val _rememberMe = MutableStateFlow(true)
     val rememberMe: StateFlow<Boolean> = _rememberMe.asStateFlow()
 
     private var configServer: ConfigWebServer? = null
+    @Volatile
+    private var currentProxy: String = ""
 
     fun startConfigServer() {
         if (configServer != null) return
         val ip = ConfigWebServer.localIpAddress() ?: return
         for (port in CONFIG_PORTS) {
-            val server = ConfigWebServer(port) { serverUrl, username, password, rememberMe ->
-                viewModelScope.launch {
-                    _serverUrl.value = serverUrl
-                    _username.value = username
-                    _password.value = password
-                    _rememberMe.value = rememberMe
-                    login()
-                }
-            }
+            val server = ConfigWebServer(
+                port,
+                onConfig = { serverUrl, username, password, rememberMe ->
+                    viewModelScope.launch {
+                        _serverUrl.value = serverUrl
+                        _username.value = username
+                        _password.value = password
+                        _rememberMe.value = rememberMe
+                        login()
+                    }
+                },
+                onProxyConfig = { proxy ->
+                    currentProxy = proxy
+                    viewModelScope.launch { dataStore.setGithubProxy(proxy) }
+                },
+                initialProxy = currentProxy
+            )
             if (runCatching { server.start() }.isSuccess) {
                 configServer = server
                 _configUrl.value = "http://$ip:$port"
@@ -79,7 +91,7 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    private fun stopConfigServer() {
+    fun stopConfigServer() {
         configServer?.stop()
         configServer = null
         _configUrl.value = null
@@ -102,6 +114,9 @@ class AuthViewModel @Inject constructor(
     }
 
     init {
+        viewModelScope.launch {
+            dataStore.githubProxy.collect { currentProxy = it }
+        }
         viewModelScope.launch {
             val storedUrl = dataStore.serverUrl.first()
             if (!storedUrl.isNullOrEmpty()) {
@@ -154,6 +169,7 @@ class AuthViewModel @Inject constructor(
         _error.value = null
 
         viewModelScope.launch {
+            dataStore.clearMvServerCapability()
             var lastError: Throwable? = null
             var attempts = 0
             for (candidate in candidateUrls(url)) {
@@ -162,6 +178,8 @@ class AuthViewModel @Inject constructor(
                 if (result.isSuccess) {
                     _serverUrl.value = candidate
                     _isLoggingIn.value = false
+                    // 切换/重连服务器后清空曲库缓存，避免旧服务器数据污染「全部曲库」
+                    allSongsCache.invalidate()
                     _authState.value = AuthState.LoggedIn(result.getOrThrow())
                     stopConfigServer()
                     return@launch
@@ -196,7 +214,9 @@ class AuthViewModel @Inject constructor(
 
     fun logout() {
         viewModelScope.launch {
+            dataStore.clearMvServerCapability()
             authRepository.logout()
+            allSongsCache.invalidate()
             _authState.value = AuthState.NotConfigured
         }
     }
@@ -204,11 +224,13 @@ class AuthViewModel @Inject constructor(
     /** 清除服务器配置与登录状态（设置页「清除配置」），回到配置服务器页 */
     fun resetToConfig() {
         viewModelScope.launch {
+            dataStore.clearMvServerCapability()
             authRepository.clearAllAuth()
+            allSongsCache.invalidate()
             _serverUrl.value = ""
             _username.value = ""
             _password.value = ""
-            _rememberMe.value = false
+            _rememberMe.value = true
             _authState.value = AuthState.NotConfigured
         }
     }

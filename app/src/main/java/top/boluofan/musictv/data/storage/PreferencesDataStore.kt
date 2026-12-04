@@ -23,6 +23,10 @@ class PreferencesDataStore @Inject constructor(
     val themeMode: Flow<Int> = context.dataStore.data.map { it[THEME_MODE] ?: 0 }
     val themeColor: Flow<String> = context.dataStore.data.map { it[THEME_COLOR] ?: "indigo" }
     val serverUrl: Flow<String?> = context.dataStore.data.map { it[SERVER_URL] }
+    val mvSupported: Flow<Boolean> = context.dataStore.data.map { it[MV_SUPPORTED] ?: false }
+    val mvServerVersion: Flow<String> = context.dataStore.data.map { it[MV_SERVER_VERSION] ?: "" }
+    val mvCapabilityChecked: Flow<Boolean> = context.dataStore.data.map { it[MV_CAPABILITY_CHECKED] ?: false }
+    val mvCheckedServerUrl: Flow<String> = context.dataStore.data.map { it[MV_CHECKED_SERVER_URL] ?: "" }
     val username: Flow<String?> = context.dataStore.data.map { it[USERNAME] }
     val token: Flow<String?> = context.dataStore.data.map { it[TOKEN] }
     val quality: Flow<String> = context.dataStore.data.map { it[QUALITY] ?: "320k" }
@@ -58,16 +62,24 @@ class PreferencesDataStore @Inject constructor(
     val sfxMode: Flow<String> = context.dataStore.data.map { it[SFX_MODE] ?: "virtualizer" }
     val sfxStrength: Flow<Int> = context.dataStore.data.map { it[SFX_STRENGTH] ?: 50 }
 
-    // 记住登录开关（默认关闭）/ 密码存储（仅勾选时写入）
-    val rememberMe: Flow<Boolean> = context.dataStore.data.map { it[REMEMBER_ME] ?: false }
+    // 记住登录开关（默认开启）/ 密码存储（仅勾选时写入）
+    val rememberMe: Flow<Boolean> = context.dataStore.data.map { it[REMEMBER_ME] ?: true }
     val password: Flow<String?> = context.dataStore.data.map { it[PASSWORD] }
 
     // 全局字体缩放：0=小, 1=中(默认), 2=大, 3=特大
     val fontSizeScale: Flow<Int> = context.dataStore.data.map { it[FONT_SIZE_SCALE] ?: 1 }
     // 歌词字号（sp），范围 20-48，默认 30
     val lyricFontSize: Flow<Int> = context.dataStore.data.map { it[LYRIC_FONT_SIZE] ?: 30 }
+    // 播放器皮肤：0=海报，1=经典大屏
+    val playerSkin: Flow<Int> = context.dataStore.data.map { it[PLAYER_SKIN] ?: 0 }
     // 使用系统键盘输入（默认 false：使用内置遥控器屏幕键盘）
     val useSystemKeyboard: Flow<Boolean> = context.dataStore.data.map { it[USE_SYSTEM_KEYBOARD] ?: false }
+    // GitHub 加速源前缀，空串 = 直连（用户配置优先于内置代理池）
+    val githubProxy: Flow<String> = context.dataStore.data.map { it[GITHUB_PROXY] ?: "" }
+    // 置顶歌单 id 列表（逗号分隔持久化），首页据此排序并展示角标
+    val pinnedPlaylistIds: Flow<List<String>> = context.dataStore.data.map { prefs ->
+        prefs[PINNED_PLAYLISTS]?.split(",")?.map { id -> id.trim() }?.filter { id -> id.isNotEmpty() }.orEmpty()
+    }
 
     suspend fun setFontSizeScale(scale: Int) {
         context.dataStore.edit { it[FONT_SIZE_SCALE] = scale }
@@ -77,8 +89,30 @@ class PreferencesDataStore @Inject constructor(
         context.dataStore.edit { it[LYRIC_FONT_SIZE] = size }
     }
 
+    suspend fun setPlayerSkin(ordinal: Int) {
+        context.dataStore.edit { it[PLAYER_SKIN] = ordinal }
+    }
+
     suspend fun setUseSystemKeyboard(enabled: Boolean) {
         context.dataStore.edit { it[USE_SYSTEM_KEYBOARD] = enabled }
+    }
+
+    /** 切换歌单置顶：新置顶排最前，超过上限顶掉最早置顶的项 */
+    suspend fun togglePinnedPlaylist(playlistId: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[PINNED_PLAYLISTS]?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+            val next = if (playlistId in current) {
+                current.filterNot { it == playlistId }
+            } else {
+                (listOf(playlistId) + current.filterNot { it == playlistId }).take(MAX_PINNED_PLAYLISTS)
+            }
+            if (next.isEmpty()) prefs.remove(PINNED_PLAYLISTS)
+            else prefs[PINNED_PLAYLISTS] = next.joinToString(",")
+        }
+    }
+
+    suspend fun setGithubProxy(proxy: String) {
+        context.dataStore.edit { it[GITHUB_PROXY] = proxy }
     }
 
     suspend fun setThemeMode(mode: Int) {
@@ -126,6 +160,24 @@ class PreferencesDataStore @Inject constructor(
             it.remove(TOKEN)
             it.remove(REMEMBER_ME)
             it.remove(PASSWORD)
+        }
+    }
+
+    suspend fun setMvServerCapability(supported: Boolean, version: String, serverUrl: String) {
+        context.dataStore.edit {
+            it[MV_SUPPORTED] = supported
+            it[MV_SERVER_VERSION] = version
+            it[MV_CAPABILITY_CHECKED] = true
+            it[MV_CHECKED_SERVER_URL] = serverUrl
+        }
+    }
+
+    suspend fun clearMvServerCapability() {
+        context.dataStore.edit {
+            it[MV_SUPPORTED] = false
+            it[MV_SERVER_VERSION] = ""
+            it[MV_CAPABILITY_CHECKED] = false
+            it[MV_CHECKED_SERVER_URL] = ""
         }
     }
 
@@ -227,6 +279,10 @@ class PreferencesDataStore @Inject constructor(
         val THEME_MODE = intPreferencesKey("theme_mode")
         val THEME_COLOR = stringPreferencesKey("theme_color")
         private val SERVER_URL = stringPreferencesKey("server_url")
+        private val MV_SUPPORTED = booleanPreferencesKey("mv_supported")
+        private val MV_SERVER_VERSION = stringPreferencesKey("mv_server_version")
+        private val MV_CAPABILITY_CHECKED = booleanPreferencesKey("mv_capability_checked")
+        private val MV_CHECKED_SERVER_URL = stringPreferencesKey("mv_checked_server_url")
         private val USERNAME = stringPreferencesKey("username")
         private val TOKEN = stringPreferencesKey("token")
         private val QUALITY = stringPreferencesKey("quality")
@@ -258,6 +314,10 @@ class PreferencesDataStore @Inject constructor(
         private val PASSWORD = stringPreferencesKey("password")
         val FONT_SIZE_SCALE = intPreferencesKey("font_size_scale")
         val LYRIC_FONT_SIZE = intPreferencesKey("lyric_font_size")
+        val PLAYER_SKIN = intPreferencesKey("player_skin")
         val USE_SYSTEM_KEYBOARD = booleanPreferencesKey("use_system_keyboard")
+        private val GITHUB_PROXY = stringPreferencesKey("github_proxy")
+        private val PINNED_PLAYLISTS = stringPreferencesKey("pinned_playlists")
+        const val MAX_PINNED_PLAYLISTS = 6
     }
 }

@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +19,7 @@ import top.boluofan.musictv.data.api.ApiClient
 import top.boluofan.musictv.data.config.KaraokeOrderWebServer
 import top.boluofan.musictv.data.model.LyricLine
 import top.boluofan.musictv.data.model.MusicInfo
+import top.boluofan.musictv.data.model.SongMvItem
 import top.boluofan.musictv.data.repository.UserRepository
 import top.boluofan.musictv.data.storage.PreferencesDataStore
 import top.boluofan.musictv.domain.LyricParser
@@ -64,6 +68,8 @@ data class PlayerUiState(
     val sfxActiveMode: String = "off",
     // 歌词字号（sp）
     val lyricFontSize: Int = 30,
+    // 播放器皮肤（仅正常音乐模式生效）
+    val playerSkin: PlayerSkin = PlayerSkin.POSTER,
     // K 歌人声消除
     val vocalRemovalEnabled: Boolean = false,
     val vocalRemovalSupported: Boolean = false,
@@ -72,7 +78,11 @@ data class PlayerUiState(
     val karaokeList: List<MusicInfo> = emptyList(),
     val karaokeOrderUrl: String? = null,
     val isAccompanimentOn: Boolean = false,
-    val showExitKaraokeConfirm: Boolean = false
+    val showExitKaraokeConfirm: Boolean = false,
+    val mvItems: List<SongMvItem> = emptyList(),
+    val isMvLoading: Boolean = false,
+    val showMvDialog: Boolean = false,
+    val mvError: String? = null
 )
 
 @HiltViewModel
@@ -122,6 +132,12 @@ class PlayerViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             refreshFavoriteKeys()
+        }
+        viewModelScope.launch {
+            dataStore.playerSkin.collect { ordinal ->
+                val skin = if (ordinal == PlayerSkin.CLASSIC.ordinal) PlayerSkin.CLASSIC else PlayerSkin.POSTER
+                _uiState.update { it.copy(playerSkin = skin) }
+            }
         }
         viewModelScope.launch {
             dataStore.playerControlsPersistent.collect { enabled ->
@@ -205,8 +221,71 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    /** 查询当前歌曲关联的 MV，弹出版本列表；不触碰当前音乐播放队列。 */
+    fun loadCurrentSongMvs() {
+        val song = _uiState.value.currentSong ?: return
+        val source = song.source?.lowercase().orEmpty()
+        _uiState.update { it.copy(showMvDialog = true, isMvLoading = true, mvItems = emptyList(), mvError = null) }
+        viewModelScope.launch {
+            runCatching {
+                val sources = if (source in setOf("wy", "tx", "kg", "kw", "mg")) {
+                    listOf(source)
+                } else {
+                    // 飞牛本地曲库等非平台来源没有可直接映射的 source，按歌曲名/歌手并行跨平台找 MV。
+                    listOf("wy", "tx", "kg", "kw", "mg")
+                }
+                val api = ApiClient.getMusicApi()
+                val responses = coroutineScope {
+                    sources.map { mvSource ->
+                        async {
+                            runCatching {
+                                api.getSongMvs(
+                                    source = mvSource,
+                                    songmid = song.songId.takeIf { it.isNotBlank() },
+                                    name = song.name.orEmpty(),
+                                    singer = song.singer.orEmpty()
+                                )
+                            }.getOrNull()
+                        }
+                    }.awaitAll()
+                }
+                val successful = responses.filterNotNull().filter { it.code == null || it.code == 200 }
+                if (successful.isEmpty()) throw IllegalStateException("所有 MV 平台查询均失败")
+                successful.flatMap { it.list.orEmpty() }
+                    .distinctBy { "${it.source}:${it.id}" }
+            }.onSuccess { items ->
+                _uiState.update {
+                    it.copy(
+                        mvItems = items,
+                        isMvLoading = false,
+                        mvError = if (items.isEmpty()) "没有找到这首歌的 MV" else null
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update { it.copy(isMvLoading = false, mvError = error.message ?: "MV 查询失败") }
+            }
+        }
+    }
+
+    fun closeMvDialog() {
+        _uiState.update { it.copy(showMvDialog = false, mvError = null) }
+    }
+
     fun playSong(song: MusicInfo, queue: List<MusicInfo> = listOf(song), index: Int = 0) {
         playerController.play(queue, index)
+    }
+
+    fun setPlayerSkin(skin: PlayerSkin) {
+        _uiState.update { it.copy(playerSkin = skin) }
+        viewModelScope.launch { dataStore.setPlayerSkin(skin.ordinal) }
+    }
+
+    fun cyclePlayerSkin() {
+        val next = when (_uiState.value.playerSkin) {
+            PlayerSkin.POSTER -> PlayerSkin.CLASSIC
+            PlayerSkin.CLASSIC -> PlayerSkin.POSTER
+        }
+        setPlayerSkin(next)
     }
 
     fun togglePlay() = playerController.togglePlay()

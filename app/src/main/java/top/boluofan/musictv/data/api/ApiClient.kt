@@ -1,10 +1,13 @@
 package top.boluofan.musictv.data.api
 
+import android.net.Uri
+
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import okhttp3.Dns
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.Response
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
@@ -12,12 +15,15 @@ import retrofit2.converter.gson.GsonConverterFactory
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 object ApiClient {
     private var baseUrl: String = ""
     private var musicApi: LxMusicApi? = null
     private var userApi: LxUserApi? = null
     private var dataApi: LxDataApi? = null
+    private var httpClient: OkHttpClient? = null
 
     val authInterceptor = AuthInterceptor()
 
@@ -37,6 +43,7 @@ object ApiClient {
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .build()
+        httpClient = client
 
         fun retrofit(apiUrl: String, gson: Gson): Retrofit = Retrofit.Builder()
             .baseUrl(apiUrl)
@@ -61,6 +68,46 @@ object ApiClient {
     fun getUserApi(): LxUserApi = userApi ?: error("ApiClient 未初始化")
 
     fun getDataApi(): LxDataApi = dataApi ?: error("ApiClient 未初始化")
+
+    /** 从 LXServer 根路径的 js/config.js 读取版本号；旧版没有该配置时返回 null。 */
+    suspend fun getServerVersion(): String? = withContext(Dispatchers.IO) {
+        val root = baseUrl.takeIf { it.isNotBlank() } ?: return@withContext null
+        val client = httpClient ?: return@withContext null
+        val request = Request.Builder().url("$root/js/config.js").get().build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return@withContext null
+            val script = response.body?.string().orEmpty()
+            Regex("""["']?version["']?\s*:\s*["']([^"']+)["']""")
+                .find(script)?.groupValues?.getOrNull(1)
+        }
+    }
+
+    /** 生成 LXServer MV 代理地址，作为直连失败时的兜底。 */
+    fun getMvProxyUrl(upstreamUrl: String): String {
+        check(baseUrl.isNotBlank()) { "ApiClient 未初始化" }
+        return Uri.parse("$baseUrl/api/music/mv/proxy")
+            .buildUpon()
+            .appendQueryParameter("url", upstreamUrl)
+            .build()
+            .toString()
+    }
+
+    /** 仅识别本 LXServer 的 MV 代理请求，避免把登录凭据发给第三方 CDN。 */
+    fun isMvProxyUrl(url: String): Boolean {
+        if (baseUrl.isBlank()) return false
+        val target = Uri.parse(url)
+        val server = Uri.parse(baseUrl)
+        return target.scheme.equals(server.scheme, ignoreCase = true) &&
+            target.host.equals(server.host, ignoreCase = true) &&
+            target.port == server.port &&
+            target.encodedPath?.endsWith("/api/music/mv/proxy") == true
+    }
+
+    /** 只供 LXServer MV 代理请求使用的认证头。 */
+    fun getMvProxyAuthHeaders(): Map<String, String> = buildMap {
+        authInterceptor.token?.let { put("x-user-token", it) }
+        authInterceptor.username?.let { put("x-user-name", it) }
+    }
 }
 
 class AuthInterceptor : Interceptor {

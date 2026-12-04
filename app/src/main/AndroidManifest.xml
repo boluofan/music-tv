@@ -35,6 +35,12 @@
             android:label="Now Playing"
             android:screenOrientation="landscape" />
 
+        <activity
+            android:name="top.boluofan.musictv.ui.mv.MvPlaybackActivity"
+            android:label="MV 播放器"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="top.boluofan.musictv.fileprovider"

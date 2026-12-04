@@ -182,6 +182,15 @@ fun SettingsScreen(
                 label = "当前服务器",
                 value = uiState.serverUrl.ifEmpty { "未配置" }
             )
+            SettingsItem(
+                label = "MV 功能支持",
+                value = when {
+                    uiState.mvChecking -> "正在检测 LXServer 版本…"
+                    uiState.mvServerVersion.isNotBlank() -> "LXServer ${uiState.mvServerVersion} · ${if (uiState.mvSupported) "已支持" else "暂不支持"}（点击重新检测）"
+                    else -> "未检测到版本，MV 功能默认关闭（点击检测）"
+                },
+                onClick = { viewModel.checkMvSupport() }
+            )
         }
 
         Spacer(Modifier.height(24.dp))

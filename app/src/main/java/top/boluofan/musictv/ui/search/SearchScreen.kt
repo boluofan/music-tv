@@ -622,6 +622,7 @@ private fun SongResultList(
         itemsIndexed(songs) { index, music ->
             SongListItem(
                 music = music,
+                mvQueueSongs = songs,
                 index = index,
                 onClick = { onSongClick(index) },
                 onAddToPlaylist = { onAddToPlaylist(music) },

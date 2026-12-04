@@ -382,6 +382,9 @@ class PlayerController @Inject constructor(
 
     fun pause() = withController { it.pause() }
 
+    /** 恢复进入 MV 前暂停的原音乐，不重建队列或改变歌曲进度。 */
+    fun resume() = withController { if (!it.isPlaying) it.play() }
+
     fun next() = withController { it.seekToNextMediaItem() }
 
     fun previous() = withController { it.seekToPreviousMediaItem() }

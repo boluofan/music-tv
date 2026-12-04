@@ -1,15 +1,20 @@
 package top.boluofan.musictv.ui.config
 
+import top.boluofan.musictv.ui.components.ScanPageHtml
+
 import fi.iki.elonen.NanoHTTPD
+import java.net.URI
 import java.util.HashMap
 
 /**
- * 局域网 Web 服务：手机扫码打开配置页，填写服务器地址/账号/密码
- * 提交（POST /submit）后回传电视端触发登录。
+ * 局域网 Web 服务：手机扫码打开配置页，填写服务器地址/账号/密码并提交触发登录；
+ * 加速源页签可配置 GitHub 更新代理（空串 = 直连），用户配置优先于内置代理池。
  */
 class ConfigWebServer(
     port: Int,
-    private val onConfig: (server: String, username: String, password: String, rememberMe: Boolean) -> Unit
+    private val onConfig: (server: String, username: String, password: String, rememberMe: Boolean) -> Unit,
+    private val onProxyConfig: ((proxy: String) -> Unit)? = null,
+    private val initialProxy: String = ""
 ) : NanoHTTPD(port) {
 
     override fun serve(session: IHTTPSession): Response {
@@ -27,23 +32,39 @@ class ConfigWebServer(
                 html(Response.Status.OK, resultPage("已提交", "电视端正在登录，请查看电视屏幕。"))
             }
         }
-        return html(Response.Status.OK, PAGE)
+        if (session.method == Method.POST && session.uri == "/proxy") {
+            session.parseBody(HashMap())
+            val raw = session.parameters["proxy"]?.firstOrNull()?.trim().orEmpty()
+            if (raw.isNotBlank() && normalizeProxy(raw) == null) {
+                return text(Response.Status.BAD_REQUEST, "代理地址需为 http(s):// 开头的有效网址。")
+            }
+            val onProxyConfig = onProxyConfig
+                ?: return text(Response.Status.BAD_REQUEST, "电视端未开启代理配置。")
+            val value = normalizeProxy(raw).orEmpty()
+            onProxyConfig(value)
+            // 返回纯文本：前端 fetch 直接写入页内状态区，不跳转整页
+            return text(
+                Response.Status.OK,
+                if (value.isBlank()) "已恢复直连，后续更新不使用代理。"
+                else "代理源已保存，后续更新优先使用：$value"
+            )
+        }
+        return html(Response.Status.OK, page(initialProxy))
     }
 
     private fun html(status: Response.Status, content: String): Response =
         newFixedLengthResponse(status, "text/html; charset=utf-8", content)
 
-    private fun resultPage(title: String, message: String) = """
-        <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>$title</title>
-        <style>body{font-family:sans-serif;background:#0f172a;color:#eee;
-        display:flex;flex-direction:column;align-items:center;justify-content:center;
-        min-height:90vh;margin:0;padding:16px}h2{color:#38bdf8}</style></head>
-        <body><h2>$title</h2><p>$message</p></body></html>
-    """.trimIndent()
+    private fun text(status: Response.Status, content: String): Response =
+        newFixedLengthResponse(status, "text/plain; charset=utf-8", content)
 
     companion object {
+        private const val AI_PROMPT =
+            "请帮我找几个目前可用的 GitHub 文件加速/反代服务（GitHub proxy mirror），" +
+                "要求：1) 免费、无需注册；2) 支持代理 github.com 和 raw.githubusercontent.com 的文件下载；" +
+                "3) 用法是在原始 URL 前拼接代理前缀，如 https://代理地址/https://github.com/...。" +
+                "请给出 3-5 个可用的代理地址（以 https:// 开头、/ 结尾），并注明各自的特点。"
+
         fun localIpAddress(): String? =
             java.net.NetworkInterface.getNetworkInterfaces().asSequence()
                 .filter { it.isUp && !it.isLoopback }
@@ -52,58 +73,123 @@ class ConfigWebServer(
                 .firstOrNull { it.isSiteLocalAddress }
                 ?.hostAddress
 
-        private val PAGE = """
-            <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>菠萝音乐 - 扫码配置</title>
-            <style>
-            body{font-family:-apple-system,sans-serif;background:#0f172a;color:#eee;margin:0;padding:24px}
-            h2{color:#38bdf8;text-align:center}
-            .desc{text-align:center;color:#94a3b8;font-size:14px;margin-bottom:24px}
-            label{display:block;margin:16px 0 6px;font-size:14px;color:#94a3b8}
-            input{width:100%;box-sizing:border-box;padding:12px;font-size:16px;
-            border:1px solid #334155;border-radius:8px;background:#1e293b;color:#eee}
-            .pw-wrap{position:relative}
-            .pw-wrap input{padding-right:44px}
-            .pw-toggle{position:absolute;right:6px;top:50%;transform:translateY(-50%);
-            background:none;border:none;cursor:pointer;padding:8px;display:flex;
-            align-items:center;justify-content:center;color:#94a3b8}
-            .pw-toggle svg{width:20px;height:20px;display:block}
-            button.submit{width:100%;margin-top:24px;padding:14px;font-size:16px;font-weight:bold;
-            border:none;border-radius:8px;background:#38bdf8;color:#0f172a}
-            </style></head><body>
-            <h2>菠萝音乐</h2>
-            <p class="desc">连接 lxserver 洛雪音乐服务</p>
-            <form method="post" action="/submit">
-              <label>服务地址</label>
-              <input name="server" type="url" placeholder="http://192.168.x.x:9527" required>
-              <label>用户名</label>
-              <input name="username" type="text" placeholder="lxserver 管理控制台中配置的用户" required>
-              <label>密码</label>
-              <div class="pw-wrap">
-                <input id="pw" name="password" type="password" placeholder="输入密码" required>
-                <button type="button" class="pw-toggle" id="pwToggle" onclick="togglePw()" aria-label="显示密码">
-                  <svg id="pwEye" viewBox="0 0 24 24" fill="currentColor"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>
-                  <svg id="pwEyeOff" viewBox="0 0 24 24" fill="currentColor" style="display:none"><path d="M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2zm4.31-.78l3.15 3.15.02-.16c0-1.66-1.34-3-3-3l-.17.01z"/></svg>
-                </button>
+        /** 代理前缀归一化：http(s) 协议 + 非空主机，统一补尾部 /；空串表示直连。 */
+        private fun normalizeProxy(raw: String): String? {
+            val value = raw.trim()
+            if (value.isBlank()) return ""
+            val uri = runCatching { URI(value) }.getOrNull() ?: return null
+            if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) return null
+            return if (value.endsWith("/")) value else "$value/"
+        }
+
+        private fun resultPage(title: String, message: String) =
+            ScanPageHtml.resultPage(title, message, "返回配置页")
+
+        /** 把 Kotlin 字符串转成可安全嵌入 <script> 的 JS 字符串字面量。 */
+        private fun jsString(value: String): String {
+            val escaped = value
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+            return "\"$escaped\""
+        }
+
+        private fun page(initialProxy: String): String {
+            val promptJs = jsString(AI_PROMPT)
+            val proxyJs = jsString(initialProxy)
+            return ScanPageHtml.page("菠萝音乐 · 扫码配置", """
+            <main class="with-tabbar">
+            <header><h1>菠萝音乐</h1><p>局域网配置 · 手机扫码即可管理</p></header>
+            <section id="panelConfig">
+              <h2>登录配置</h2>
+              <div class="list">
+                <form id="configForm" method="post" action="/submit">
+                  <label class="item field"><span class="name">服务器</span><input name="server" type="url" placeholder="http://192.168.x.x:9527" required></label>
+                  <label class="item field"><span class="name">账号</span><input name="username" type="text" placeholder="管理控制台中配置的用户" required></label>
+                  <label class="item field"><span class="name">密码</span><input id="pw" name="password" type="password" placeholder="输入密码" required><button type="button" class="link" id="pwToggle" onclick="togglePw()">显示</button></label>
+                  <label class="item"><span class="txt">记住登录<span class="sub">下次启动自动回填账号和密码</span></span><input class="switch" type="checkbox" name="remember_me" id="rememberMe" checked></label>
+                </form>
               </div>
-              <label style="margin-top:12px;display:flex;align-items:center;gap:8px">
-                <input type="checkbox" name="remember_me" id="rememberMe" style="width:auto;padding:0;margin:0;accent-color:#38bdf8">
-                <span style="font-size:13px;color:#94a3b8">记住登录（勾选后下次启动自动回填账号密码）</span>
-              </label>
-              <button class="submit" type="submit">提交到电视</button>
-            </form>
+              <button class="btn" type="submit" form="configForm">提交到电视</button>
+            </section>
+            <section id="panelProxy" hidden>
+              <h2>GitHub 加速源</h2>
+              <div class="list">
+                <label class="item field"><span class="name">代理地址</span><input id="proxyInput" type="url" placeholder="https://your-proxy.com/" spellcheck="false"></label>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 16px 12px;
+                font-size:13px;color:var(--secondary)">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+                  <button class="link" type="button" style="font-size:13px;font-weight:400" onclick="copyPrompt()">复制 Prompt 让 AI 帮你找</button>
+                  <span style="color:var(--tertiary)">·</span>
+                  <a class="link" style="font-size:13px;font-weight:400" href="https://chat.deepseek.com/" target="_blank" rel="noopener" onclick="copyPrompt()">DeepSeek</a>
+                  <span style="color:var(--tertiary)">·</span>
+                  <a class="link" style="font-size:13px;font-weight:400" href="https://chat.qwen.ai/" target="_blank" rel="noopener" onclick="copyPrompt()">千问</a>
+                </div>
+              </div>
+              <p class="foot" id="copyStatus"></p>
+              <p class="foot" id="proxyStatus"></p>
+              <button class="btn" type="button" onclick="saveProxy()">保存代理源</button>
+              <p class="foot">留空并保存即可恢复直连</p>
+            </section>
+            <p class="foot">遇到问题？<a class="link" href="https://github.com/boluofan/music-tv/issues" target="_blank" rel="noopener">问题反馈</a></p>
+            </main>
+            <nav role="tablist">
+              <button role="tab" id="tabConfig" aria-selected="true" onclick="showTab('config')"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>配置</span></button>
+              <button role="tab" id="tabProxy" aria-selected="false" onclick="showTab('proxy')"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg><span>加速源</span></button>
+            </nav>
             <script>
+            var aiPrompt = $promptJs;
+            function showTab(name){
+              ['Config','Proxy'].forEach(function(t){
+                var k=t.toLowerCase(), on=name===k;
+                document.getElementById('tab'+t).setAttribute('aria-selected',on?'true':'false');
+                document.getElementById('panel'+t).hidden=!on;
+              });
+              if(name==='proxy')initProxy();
+            }
+            function initProxy(){
+              document.getElementById('proxyInput').value=$proxyJs;
+            }
+            function setStatus(el,msg,ok){
+              el.textContent=msg;
+              el.className=ok===undefined?'foot':(ok?'foot':'foot err');
+            }
+            function saveProxy(){
+              var value=document.getElementById('proxyInput').value.trim();
+              var status=document.getElementById('proxyStatus');
+              setStatus(status,'保存中...');
+              fetch('/proxy',{method:'POST',
+                headers:{'Content-Type':'application/x-www-form-urlencoded'},
+                body:'proxy='+encodeURIComponent(value)})
+                .then(function(r){return r.text().then(function(t){setStatus(status,t,r.ok);});})
+                .catch(function(){setStatus(status,'保存失败，请确认电视端仍在本页面',false);});
+            }
+            function copyPrompt(){
+              var status=document.getElementById('copyStatus');
+              var done=function(){setStatus(status,'已复制，粘贴到 AI 对话框即可');setTimeout(function(){status.textContent='';},3000);};
+              var fallback=function(){
+                var ta=document.createElement('textarea');
+                ta.value=aiPrompt;ta.style.position='fixed';ta.style.opacity='0';
+                document.body.appendChild(ta);ta.focus();ta.select();
+                try{document.execCommand('copy');done();}
+                catch(e){setStatus(status,'复制失败，请稍后重试',false);}
+                document.body.removeChild(ta);
+              };
+              if(navigator.clipboard&&navigator.clipboard.writeText){
+                navigator.clipboard.writeText(aiPrompt).then(done,fallback);
+              }else fallback();
+            }
             function togglePw(){
-              var input=document.getElementById('pw');
+              var input=document.getElementById('pw'),btn=document.getElementById('pwToggle');
               var show=input.type==='password';
               input.type=show?'text':'password';
-              document.getElementById('pwEye').style.display=show?'none':'';
-              document.getElementById('pwEyeOff').style.display=show?'':'none';
-              document.getElementById('pwToggle').setAttribute('aria-label',show?'隐藏密码':'显示密码');
+              btn.textContent=show?'隐藏':'显示';
             }
+            showTab(location.hash==='#proxy'?'proxy':'config');
             </script>
-            </body></html>
-        """.trimIndent()
+            
+        """.trimIndent())
+        }
     }
 }

@@ -60,6 +60,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.boluofan.musictv.data.storage.PreferencesDataStore
+import top.boluofan.musictv.data.api.ApiClient
+import top.boluofan.musictv.ui.mv.MvPlaybackActivity
+import top.boluofan.musictv.ui.mv.MvAvailabilityRepository
+import top.boluofan.musictv.ui.mv.MvServerCompatibility
+import top.boluofan.musictv.ui.mv.MvCenterScreen
 import top.boluofan.musictv.data.storage.ResumeSnapshotStore
 import top.boluofan.musictv.domain.KeyMappingManager
 import top.boluofan.musictv.domain.MappingTarget
@@ -79,6 +84,8 @@ import top.boluofan.musictv.ui.discover.LeaderboardDetailScreen
 import top.boluofan.musictv.ui.home.HomeScreen
 import top.boluofan.musictv.ui.home.HomeViewModel
 import top.boluofan.musictv.ui.navigation.LocalPageScrollBridge
+import top.boluofan.musictv.ui.navigation.LocalMvPlaybackBridge
+import top.boluofan.musictv.ui.navigation.LocalMvFeatureEnabled
 import top.boluofan.musictv.ui.navigation.LocalPlayerBarBridge
 import top.boluofan.musictv.ui.navigation.LocalTabBarBridge
 import top.boluofan.musictv.ui.navigation.PageScrollBridge
@@ -91,6 +98,7 @@ import top.boluofan.musictv.ui.playlist.PlaylistDetailScreen
 import top.boluofan.musictv.ui.search.SearchScreen
 import top.boluofan.musictv.ui.settings.SettingsScreen
 import top.boluofan.musictv.ui.theme.TvTheme
+import top.boluofan.musictv.ui.update.ProxyQrDialog
 import top.boluofan.musictv.ui.update.UpdateDialog
 import top.boluofan.musictv.ui.update.UpdateViewModel
 import javax.inject.Inject
@@ -237,6 +245,7 @@ fun TvApp(
     var showExitDialog by remember { mutableStateOf(false) }
     var showDisclaimer by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
+    var showProxyQr by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val playbackState by playerController.state.collectAsStateWithLifecycle()
@@ -277,7 +286,21 @@ fun TvApp(
     val authViewModel: AuthViewModel = hiltViewModel()
     val updateViewModel: UpdateViewModel = hiltViewModel()
     val updateState by updateViewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { updateViewModel.autoCheckOnLaunch() }
+    val configUrl by authViewModel.configUrl.collectAsStateWithLifecycle()
+    val mvSupported by preferencesDataStore.mvSupported.collectAsStateWithLifecycle(initialValue = false)
+    LaunchedEffect(Unit) {
+        updateViewModel.autoCheckOnLaunch()
+        MvServerCompatibility.refresh(preferencesDataStore)
+    }
+    LaunchedEffect(mvSupported) {
+        MvAvailabilityRepository.setEnabled(mvSupported)
+    }
+    LaunchedEffect(mvSupported, currentScreen) {
+        if (!mvSupported && currentScreen == Screen.MvCenter) {
+            backStack.clear()
+            backStack.add(Screen.Home)
+        }
+    }
 
     // 开机自动续播：登录完成即恢复上次队列与进度开始播放，悬浮播放器条随之出现；
     // 已有播放队列时跳过（后台播放存活的重启场景，或防止重复恢复）
@@ -305,8 +328,24 @@ fun TvApp(
         onStartDownload = updateViewModel::startDownload,
         onIgnore = updateViewModel::ignoreVersion,
         onRetryCheck = updateViewModel::manualCheck,
-        onDismiss = updateViewModel::dismiss
+        onDismiss = updateViewModel::dismiss,
+        onShowProxyConfig = {
+            authViewModel.startConfigServer()
+            showProxyQr = true
+        }
     )
+
+    if (showProxyQr) {
+        configUrl?.let { url ->
+            ProxyQrDialog(
+                url = "$url#proxy",
+                onDismiss = {
+                    showProxyQr = false
+                    authViewModel.stopConfigServer()
+                }
+            )
+        }
+    }
 
     // 「操作说明」按钮：先关闭免责声明并标记已展示，再打开帮助弹窗，返回键只会回到主界面
     if (showDisclaimer) {
@@ -330,7 +369,49 @@ fun TvApp(
     CompositionLocalProvider(
         LocalTabBarBridge provides tabBarBridge,
         LocalPlayerBarBridge provides playerBarBridge,
-        LocalPageScrollBridge provides pageScrollBridge
+        LocalPageScrollBridge provides pageScrollBridge,
+        LocalMvFeatureEnabled provides mvSupported,
+        LocalMvPlaybackBridge provides { queue, startIndex ->
+            scope.launch {
+                val playable = mutableListOf<Triple<String, String, String>>()
+                queue.forEach { entry ->
+                    val music = entry.music
+                    val source = music.source.orEmpty()
+                    val mv = entry.mv
+                    val mvId = mv.mvId
+                        ?: music.mvId
+                        ?: mv.mvList?.firstOrNull()?.id
+                        ?: music.mvList?.firstOrNull()?.id
+                        ?: runCatching {
+                            ApiClient.getMusicApi().getSongMvs(
+                                source = source,
+                                songmid = music.songId,
+                                name = music.name.orEmpty(),
+                                singer = music.singer.orEmpty()
+                            ).list?.firstOrNull()?.id
+                        }.getOrNull()
+                    if (!mvId.isNullOrBlank()) {
+                        playable += Triple(source, mvId, music.name.orEmpty() + "\u0000" + music.singer.orEmpty())
+                    }
+                }
+                if (playable.isNotEmpty()) {
+                    val clicked = queue.getOrNull(startIndex)?.music
+                    val resolvedStart = playable.indexOfFirst { item ->
+                        item.first == clicked?.source.orEmpty() &&
+                            item.third.substringBefore("\u0000") == clicked?.name.orEmpty()
+                    }.coerceAtLeast(0)
+                    context.startActivity(
+                        Intent(context, MvPlaybackActivity::class.java).apply {
+                            putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_SOURCES, ArrayList(playable.map { it.first }))
+                            putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_IDS, ArrayList(playable.map { it.second }))
+                            putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_NAMES, ArrayList(playable.map { it.third.substringBefore("\u0000") }))
+                            putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_ARTISTS, ArrayList(playable.map { it.third.substringAfter("\u0000") }))
+                            putExtra(MvPlaybackActivity.EXTRA_QUEUE_INDEX, resolvedStart)
+                        }
+                    )
+                }
+            }
+        }
     ) {
         Scaffold(
             bottomBar = {
@@ -341,7 +422,8 @@ fun TvApp(
                             backStack.clear()
                             backStack.add(tab)
                         }
-                    }
+                    },
+                    mvSupported = mvSupported
                 )
             }
         ) { padding ->
@@ -391,6 +473,29 @@ fun TvApp(
                                         boardName = board.name ?: "榜单",
                                         source = source
                                     )
+                                )
+                            },
+                            onMvClick = { mv ->
+                                context.startActivity(
+                                    Intent(context, MvPlaybackActivity::class.java).apply {
+                                        putExtra(MvPlaybackActivity.EXTRA_SOURCE, mv.source)
+                                        putExtra(MvPlaybackActivity.EXTRA_ID, mv.id)
+                                        putExtra(MvPlaybackActivity.EXTRA_NAME, mv.name)
+                                        putExtra(MvPlaybackActivity.EXTRA_ARTIST, mv.artist.orEmpty())
+                                    }
+                                )
+                            }
+                        )
+                        Screen.MvCenter -> MvCenterScreen(
+                            onPlayQueue = { queue, index ->
+                                context.startActivity(
+                                    Intent(context, MvPlaybackActivity::class.java).apply {
+                                        putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_IDS, ArrayList(queue.map { it.id }))
+                                        putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_SOURCES, ArrayList(queue.map { it.source }))
+                                        putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_NAMES, ArrayList(queue.map { it.name }))
+                                        putStringArrayListExtra(MvPlaybackActivity.EXTRA_QUEUE_ARTISTS, ArrayList(queue.map { it.artist.orEmpty() }))
+                                        putExtra(MvPlaybackActivity.EXTRA_QUEUE_INDEX, index)
+                                    }
                                 )
                             }
                         )
