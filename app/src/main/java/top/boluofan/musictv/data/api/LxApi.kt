@@ -66,9 +66,8 @@ interface LxUserApi {
  */
 interface LxMusicApi {
     /**
-     * @param limit 传 null 时不带该参数：新版后端会聚合返回全量结果；
-     *              旧版后端仍按其默认分页返回。
-     * @param pages 旧版后端用它一次聚合多页（如 3 页 x 20 条）；新版后端已忽略该参数。
+     * @param limit 每页返回数量；传 null 时不带该参数。
+     * @param pages 旧版后端一次聚合页数；客户端分页时固定为 1，新版后端已忽略该参数。
      */
     @GET("search")
     suspend fun search(

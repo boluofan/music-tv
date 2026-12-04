@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -46,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,6 +85,7 @@ import top.boluofan.musictv.ui.components.CoverImage
 import top.boluofan.musictv.ui.components.PlaylistCover
 import top.boluofan.musictv.ui.components.SongListItem
 import top.boluofan.musictv.ui.components.generateQrBitmap
+import top.boluofan.musictv.ui.components.tvFocusable
 import top.boluofan.musictv.ui.navigation.DefaultFocusEffect
 import top.boluofan.musictv.ui.navigation.ListBackToTopHandler
 import top.boluofan.musictv.ui.navigation.RestoreFocusEffect
@@ -115,6 +117,22 @@ fun SearchScreen(
     val listState = rememberLazyListState()
     var searchFocused by remember { mutableStateOf(false) }
     val restorer = rememberScreenFocusRestorer()
+
+    LaunchedEffect(uiState.query, uiState.source, uiState.type) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            lastVisible to info.totalItemsCount
+        }.collect { (lastVisible, totalItems) ->
+            if (totalItems > 0 && lastVisible >= totalItems - 3) {
+                viewModel.loadMore()
+            }
+        }
+    }
+
+    LaunchedEffect(uiState.query, uiState.source, uiState.type, uiState.isSearching) {
+        if (!uiState.isSearching) listState.scrollToItem(0)
+    }
 
     LaunchedEffect(showKeyboard) {
         if (showKeyboard) runCatching { keyboardFocus.requestFocus() }
@@ -327,7 +345,8 @@ fun SearchScreen(
         Spacer(Modifier.height(12.dp))
 
         // 结果区
-        Column(Modifier.weight(1f)) {
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val cardColumnCount = (maxWidth / 160.dp).toInt().coerceIn(2, 6)
             when {
                 uiState.query.isBlank() -> {
                     if (uiState.hotTags.isNotEmpty()) {
@@ -388,38 +407,61 @@ fun SearchScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         val countText = when (uiState.type) {
-                            SearchType.SONG -> "${uiState.songResults.size} 首"
-                            SearchType.SINGER -> "${uiState.singerResults.size} 位"
-                            SearchType.ALBUM -> "${uiState.albumResults.size} 张"
-                            SearchType.PLAYLIST -> "${uiState.playlistResults.size} 个"
+                            SearchType.SONG -> resultCountText(uiState, uiState.songResults.items.size, "首")
+                            SearchType.SINGER -> resultCountText(uiState, uiState.singerResults.items.size, "位")
+                            SearchType.ALBUM -> resultCountText(uiState, uiState.albumResults.items.size, "张")
+                            SearchType.PLAYLIST -> resultCountText(uiState, uiState.playlistResults.items.size, "个")
                         }
-                        Text("未找到匹配结果 (${countText})", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
+                        Text("未找到匹配结果 ($countText)", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
                     }
                 }
                 else -> when (uiState.type) {
                     SearchType.SONG -> SongResultList(
-                        songs = uiState.songResults,
+                        songs = uiState.songResults.items,
+                        countText = resultCountText(uiState, uiState.songResults.items.size, "首"),
                         listState = listState,
-                        onSongClick = { onSongClick(uiState.songResults, it) },
+                        isLoadingMore = uiState.isLoadingMore,
+                        hasMore = uiState.songResults.hasMore,
+                        loadMoreError = uiState.loadMoreError,
+                        onRetry = viewModel::loadMore,
+                        onSongClick = { onSongClick(uiState.songResults.items, it) },
                         onAddToPlaylist = { music -> addToPlaylistViewModel.show(music) }
                     )
                     SearchType.SINGER -> SingerResultGrid(
-                        artists = uiState.singerResults,
+                        artists = uiState.singerResults.items,
+                        countText = resultCountText(uiState, uiState.singerResults.items.size, "位"),
                         source = uiState.source,
                         listState = listState,
+                        columnCount = cardColumnCount,
+                        isLoadingMore = uiState.isLoadingMore,
+                        hasMore = uiState.singerResults.hasMore,
+                        loadMoreError = uiState.loadMoreError,
+                        onRetry = viewModel::loadMore,
                         restorer = restorer,
                         onArtistClick = onArtistClick
                     )
                     SearchType.ALBUM -> AlbumResultGrid(
-                        albums = uiState.albumResults,
+                        albums = uiState.albumResults.items,
+                        countText = resultCountText(uiState, uiState.albumResults.items.size, "张"),
                         source = uiState.source,
                         listState = listState,
+                        columnCount = cardColumnCount,
+                        isLoadingMore = uiState.isLoadingMore,
+                        hasMore = uiState.albumResults.hasMore,
+                        loadMoreError = uiState.loadMoreError,
+                        onRetry = viewModel::loadMore,
                         restorer = restorer,
                         onAlbumClick = onAlbumClick
                     )
                     SearchType.PLAYLIST -> PlaylistResultGrid(
-                        playlists = uiState.playlistResults,
+                        playlists = uiState.playlistResults.items,
+                        countText = resultCountText(uiState, uiState.playlistResults.items.size, "个"),
                         listState = listState,
+                        columnCount = cardColumnCount,
+                        isLoadingMore = uiState.isLoadingMore,
+                        hasMore = uiState.playlistResults.hasMore,
+                        loadMoreError = uiState.loadMoreError,
+                        onRetry = viewModel::loadMore,
                         restorer = restorer,
                         onPlaylistClick = onPlaylistClick
                     )
@@ -594,22 +636,37 @@ private fun SearchQrDialog(url: String?, onDismiss: () -> Unit) {
 }
 
 private fun hasResults(uiState: SearchUiState): Boolean = when (uiState.type) {
-    SearchType.SONG -> uiState.songResults.isNotEmpty()
-    SearchType.SINGER -> uiState.singerResults.isNotEmpty()
-    SearchType.ALBUM -> uiState.albumResults.isNotEmpty()
-    SearchType.PLAYLIST -> uiState.playlistResults.isNotEmpty()
+    SearchType.SONG -> uiState.songResults.items.isNotEmpty()
+    SearchType.SINGER -> uiState.singerResults.items.isNotEmpty()
+    SearchType.ALBUM -> uiState.albumResults.items.isNotEmpty()
+    SearchType.PLAYLIST -> uiState.playlistResults.items.isNotEmpty()
+}
+
+private fun resultCountText(uiState: SearchUiState, loaded: Int, unit: String): String {
+    val total = when (uiState.type) {
+        SearchType.SONG -> uiState.songResults.total
+        SearchType.SINGER -> uiState.singerResults.total
+        SearchType.ALBUM -> uiState.albumResults.total
+        SearchType.PLAYLIST -> uiState.playlistResults.total
+    }
+    return if (total != null && total > loaded) "已加载 $loaded / 共 $total $unit" else "共 $loaded $unit"
 }
 
 @Composable
 private fun SongResultList(
     songs: List<MusicInfo>,
+    countText: String,
     listState: androidx.compose.foundation.lazy.LazyListState,
+    isLoadingMore: Boolean,
+    hasMore: Boolean,
+    loadMoreError: String?,
+    onRetry: () -> Unit,
     onSongClick: (Int) -> Unit,
     onAddToPlaylist: (MusicInfo) -> Unit = {}
 ) {
     if (songs.isEmpty()) return
     Text(
-        text = "共 ${songs.size} 首",
+        text = countText,
         fontSize = 14.sp,
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         modifier = Modifier.padding(bottom = 8.dp)
@@ -628,95 +685,206 @@ private fun SongResultList(
                 showAlbumInSubtitle = false
             )
         }
+        item {
+            SearchPaginationFooter(isLoadingMore, hasMore, loadMoreError, onRetry)
+        }
+    }
+}
+
+@Composable
+private fun <T> CardResultRows(
+    values: List<T>,
+    countText: String,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    columnCount: Int,
+    isLoadingMore: Boolean,
+    hasMore: Boolean,
+    loadMoreError: String?,
+    onRetry: () -> Unit,
+    itemContent: @Composable (T) -> Unit
+) {
+    if (values.isEmpty()) return
+    val rows = remember(values, columnCount) { values.chunked(columnCount) }
+    LazyColumn(
+        state = listState,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(vertical = 6.dp)
+    ) {
+        item {
+            Text(
+                text = countText,
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                modifier = Modifier.padding(top = 4.dp, bottom = 10.dp, start = 16.dp)
+            )
+        }
+        items(rows) { row ->
+            Row(Modifier.fillMaxWidth()) {
+                repeat(columnCount) { index ->
+                    Box(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                        if (index < row.size) itemContent(row[index])
+                    }
+                }
+            }
+        }
+        item {
+            SearchPaginationFooter(isLoadingMore, hasMore, loadMoreError, onRetry)
+        }
+    }
+}
+
+@Composable
+private fun SearchPaginationFooter(
+    isLoadingMore: Boolean,
+    hasMore: Boolean,
+    error: String?,
+    onRetry: () -> Unit
+) {
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            isLoadingMore -> Text(
+                "加载中...",
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+            )
+            error != null -> Text(
+                "加载失败，点击重试",
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .tvFocusable(onClick = onRetry)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+            hasMore -> Text(
+                "继续下滑加载更多",
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+            )
+            else -> Text(
+                "没有更多了",
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+            )
+        }
     }
 }
 
 @Composable
 private fun SingerResultGrid(
     artists: List<SearchArtistItem>,
+    countText: String,
     source: String,
     listState: androidx.compose.foundation.lazy.LazyListState,
+    columnCount: Int,
+    isLoadingMore: Boolean,
+    hasMore: Boolean,
+    loadMoreError: String?,
+    onRetry: () -> Unit,
     restorer: ScreenFocusRestorer,
     onArtistClick: (SearchArtistItem, String) -> Unit
 ) {
-    LazyColumn(
-        state = listState,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(bottom = 24.dp)
-    ) {
-        item {
-            Text(
-                text = "共 ${artists.size} 位",
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                modifier = Modifier.padding(top = 4.dp, bottom = 10.dp, start = 16.dp)
-            )
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp)
-            ) {
-                items(artists.size) { index ->
-                    val artist = artists[index]
-                    val pk = "artist:${artist.id ?: ""}:$source"
-                    ArtistCard(
-                        artist = artist,
-                        onClick = {
-                            restorer.record(pk)
-                            onArtistClick(artist, source)
-                        },
-                        modifier = Modifier
-                            .width(140.dp)
-                            .restorableFocus(restorer, pk)
-                    )
-                }
-            }
-        }
+    CardResultRows(
+        values = artists,
+        countText = countText,
+        listState = listState,
+        columnCount = columnCount,
+        isLoadingMore = isLoadingMore,
+        hasMore = hasMore,
+        loadMoreError = loadMoreError,
+        onRetry = onRetry
+    ) { artist ->
+        val pk = "artist:${artist.id ?: ""}:$source"
+        ArtistCard(
+            artist = artist,
+            onClick = {
+                restorer.record(pk)
+                onArtistClick(artist, source)
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .restorableFocus(restorer, pk)
+        )
     }
 }
 
 @Composable
 private fun AlbumResultGrid(
     albums: List<AlbumItem>,
+    countText: String,
     source: String,
     listState: androidx.compose.foundation.lazy.LazyListState,
+    columnCount: Int,
+    isLoadingMore: Boolean,
+    hasMore: Boolean,
+    loadMoreError: String?,
+    onRetry: () -> Unit,
     restorer: ScreenFocusRestorer,
     onAlbumClick: (AlbumItem, String) -> Unit
 ) {
-    LazyColumn(
-        state = listState,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(bottom = 24.dp)
-    ) {
-        item {
-            Text(
-                text = "共 ${albums.size} 张",
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                modifier = Modifier.padding(top = 4.dp, bottom = 10.dp, start = 16.dp)
-            )
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp)
-            ) {
-                items(albums.size) { index ->
-                    val album = albums[index]
-                    val pk = "album:${album.id ?: ""}:$source"
-                    AlbumCard(
-                        album = album,
-                        onClick = {
-                            restorer.record(pk)
-                            onAlbumClick(album, source)
-                        },
-                        modifier = Modifier
-                            .width(140.dp)
-                            .restorableFocus(restorer, pk)
-                    )
-                }
-            }
-        }
+    CardResultRows(
+        values = albums,
+        countText = countText,
+        listState = listState,
+        columnCount = columnCount,
+        isLoadingMore = isLoadingMore,
+        hasMore = hasMore,
+        loadMoreError = loadMoreError,
+        onRetry = onRetry
+    ) { album ->
+        val pk = "album:${album.id ?: ""}:$source"
+        AlbumCard(
+            album = album,
+            onClick = {
+                restorer.record(pk)
+                onAlbumClick(album, source)
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .restorableFocus(restorer, pk)
+        )
     }
 }
 
+@Composable
+private fun PlaylistResultGrid(
+    playlists: List<Playlist>,
+    countText: String,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    columnCount: Int,
+    isLoadingMore: Boolean,
+    hasMore: Boolean,
+    loadMoreError: String?,
+    onRetry: () -> Unit,
+    restorer: ScreenFocusRestorer,
+    onPlaylistClick: (Playlist) -> Unit
+) {
+    CardResultRows(
+        values = playlists,
+        countText = countText,
+        listState = listState,
+        columnCount = columnCount,
+        isLoadingMore = isLoadingMore,
+        hasMore = hasMore,
+        loadMoreError = loadMoreError,
+        onRetry = onRetry
+    ) { playlist ->
+        val pk = "playlist:${playlist.id ?: ""}:${playlist.source ?: ""}"
+        PlaylistCard(
+            playlist = playlist,
+            onClick = {
+                restorer.record(pk)
+                onPlaylistClick(playlist)
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .restorableFocus(restorer, pk)
+        )
+    }
+}
 
 @Composable
 private fun FilterChip(
@@ -912,48 +1080,6 @@ private fun AlbumCard(
             overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onBackground
         )
-    }
-}
-
-@Composable
-private fun PlaylistResultGrid(
-    playlists: List<Playlist>,
-    listState: androidx.compose.foundation.lazy.LazyListState,
-    restorer: ScreenFocusRestorer,
-    onPlaylistClick: (Playlist) -> Unit
-) {
-    LazyColumn(
-        state = listState,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(bottom = 24.dp)
-    ) {
-        item {
-            Text(
-                text = "共 ${playlists.size} 个",
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                modifier = Modifier.padding(top = 4.dp, bottom = 10.dp, start = 16.dp)
-            )
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp)
-            ) {
-                items(playlists.size) { index ->
-                    val playlist = playlists[index]
-                    val pk = "playlist:${playlist.id ?: ""}:${playlist.source ?: ""}"
-                    PlaylistCard(
-                        playlist = playlist,
-                        onClick = {
-                            restorer.record(pk)
-                            onPlaylistClick(playlist)
-                        },
-                        modifier = Modifier
-                            .width(140.dp)
-                            .restorableFocus(restorer, pk)
-                    )
-                }
-            }
-        }
     }
 }
 

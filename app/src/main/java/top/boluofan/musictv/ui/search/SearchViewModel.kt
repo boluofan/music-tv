@@ -3,6 +3,7 @@ package top.boluofan.musictv.ui.search
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -11,9 +12,11 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import top.boluofan.musictv.data.api.ApiClient
 import top.boluofan.musictv.data.api.QqSingerApi
+import top.boluofan.musictv.data.api.SearchEnvelope
 import top.boluofan.musictv.data.model.AlbumItem
 import top.boluofan.musictv.data.model.MusicInfo
 import top.boluofan.musictv.data.model.Playlist
@@ -42,23 +45,45 @@ fun supportedTypesForSource(source: String): List<SearchType> =
 fun supportedSourcesForType(type: SearchType): List<String> =
     SOURCE_SUPPORTED_TYPES.filter { type in it.value }.keys.toList()
 
+data class SearchPage<T>(
+    val items: List<T> = emptyList(),
+    val page: Int = 1,
+    val total: Int? = null,
+    val hasMore: Boolean = false
+) {
+    fun append(
+        page: Int,
+        incoming: List<T>,
+        total: Int?,
+        hasMore: Boolean,
+        key: (T) -> Any?
+    ): SearchPage<T> {
+        val merged = (items + incoming).distinctBy(key)
+        return SearchPage(
+            items = merged,
+            page = page,
+            total = total ?: this.total,
+            hasMore = hasMore && merged.size > items.size
+        )
+    }
+}
+
 data class SearchUiState(
     val query: String = "",
     val type: SearchType = SearchType.SONG,
     val source: String = "tx",
     val hotTags: List<String> = emptyList(),
     val tips: List<String> = emptyList(),
-    val songResults: List<MusicInfo> = emptyList(),
-    val singerResults: List<SearchArtistItem> = emptyList(),
-    val albumResults: List<AlbumItem> = emptyList(),
-    val playlistResults: List<Playlist> = emptyList(),
+    val songResults: SearchPage<MusicInfo> = SearchPage(),
+    val singerResults: SearchPage<SearchArtistItem> = SearchPage(),
+    val albumResults: SearchPage<AlbumItem> = SearchPage(),
+    val playlistResults: SearchPage<Playlist> = SearchPage(),
     val isSearching: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val loadMoreError: String? = null,
     val hasSearched: Boolean = false,
     val error: String? = null
-) {
-    // 歌单搜索需要额外的分页参数
-    val playlistPage: Int = 1
-}
+)
 
 @HiltViewModel
 class SearchViewModel @Inject constructor() : ViewModel() {
@@ -67,6 +92,8 @@ class SearchViewModel @Inject constructor() : ViewModel() {
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
 
     private var searchJob: Job? = null
+    private var loadMoreJob: Job? = null
+    private var loadMoreGeneration = 0
     private var tipJob: Job? = null
     private var hotTagsJob: Job? = null
 
@@ -161,89 +188,230 @@ class SearchViewModel @Inject constructor() : ViewModel() {
         val keyword = state.query.trim()
         if (keyword.isBlank()) return
         searchJob?.cancel()
-        _uiState.value = state.copy(isSearching = true, hasSearched = true, error = null)
+        loadMoreJob?.cancel()
+        loadMoreGeneration++
+        _uiState.value = state.copy(
+            isSearching = true,
+            isLoadingMore = false,
+            loadMoreError = null,
+            hasSearched = true,
+            error = null
+        )
         searchJob = viewModelScope.launch {
-            runCatching { performSearch(state, keyword) }
-                .fold(
-                    onSuccess = { outcome ->
-                        val current = _uiState.value
-                        _uiState.value = when (current.type) {
-                            SearchType.SONG -> current.copy(songResults = outcome.songs, isSearching = false)
-                            SearchType.SINGER -> current.copy(singerResults = outcome.singers, isSearching = false)
-                            SearchType.ALBUM -> current.copy(albumResults = outcome.albums, isSearching = false)
-                            SearchType.PLAYLIST -> current.copy(playlistResults = outcome.playlists, isSearching = false)
-                        }
-                    },
-                    onFailure = { e ->
-                        _uiState.value = _uiState.value.copy(
+            try {
+                val outcome = performSearch(state, keyword, page = 1)
+                if (!isCurrentSearch(state, keyword)) {
+                    _uiState.update { it.copy(isSearching = false) }
+                    return@launch
+                }
+                _uiState.update {
+                    it.applyFirstPage(state.type, outcome).copy(isSearching = false, error = null)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isCurrentSearch(state, keyword)) {
+                    _uiState.update {
+                        it.copy(
                             isSearching = false,
                             error = friendlySearchError(e, state.type, state.source)
                         )
                     }
-                )
+                }
+            }
         }
     }
 
-    /**
-     * 按搜索类型取结果，统一产出一个 [SearchOutcome]（不再依赖跨分支的泛型强转）。
-     *
-     * 歌曲搜索同时照顾两代服务端，且以「响应内容」而非版本号判断，双方都不退化：
-     * - 旧版（<= 2.1.2）：`pages=3&limit=20` 一次聚合 3 页 → 60 条裸数组；
-     * - 新版（>= 2.1.3）：`pages` 被忽略、带 `limit` 只给单页 20 条对象，
-     *   且 `stopReason == "single-page"`。命中时再发一次不带 `limit` 的请求，
-     *   让服务端聚合并返回全量结果。
-     */
-    private suspend fun performSearch(state: SearchUiState, keyword: String): SearchOutcome {
+    fun loadMore() {
+        val state = _uiState.value
+        val keyword = state.query.trim()
+        val currentPage = state.currentPage()
+        if (keyword.isBlank() || state.isSearching || state.isLoadingMore || !currentPage.hasMore) return
+        if (loadMoreJob?.isActive == true) return
+        val generation = ++loadMoreGeneration
+        loadMoreJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMore = true, loadMoreError = null) }
+            try {
+                val nextPage = currentPage.page + 1
+                val outcome = performSearch(state, keyword, nextPage)
+                if (!isCurrentSearch(state, keyword)) return@launch
+                _uiState.update {
+                    it.appendPage(state.type, outcome, nextPage).copy(isLoadingMore = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isCurrentSearch(state, keyword)) {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingMore = false,
+                            loadMoreError = friendlySearchError(e, state.type, state.source)
+                        )
+                    }
+                }
+            } finally {
+                if (loadMoreGeneration == generation) {
+                    _uiState.update { it.copy(isLoadingMore = false) }
+                }
+            }
+        }
+    }
+
+    private suspend fun performSearch(state: SearchUiState, keyword: String, page: Int): SearchOutcome {
         val api = ApiClient.getMusicApi()
         return when (state.type) {
             SearchType.SONG -> {
-                var envelope = api.search(
-                    name = keyword, source = state.source, page = 1, limit = 20,
-                    type = "song", pages = 3
+                val envelope = api.search(
+                    name = keyword, source = state.source, page = page, limit = SONG_PAGE_SIZE,
+                    type = "song", pages = 1
                 )
-                if (envelope.stopReason == "single-page") {
-                    // 补拉失败（网络抖动/超时）时保留第一次的 20 条，不让搜索整体失败
-                    envelope = runCatching {
-                        api.search(
-                            name = keyword, source = state.source, page = 1,
-                            limit = null, type = "song", pages = null
-                        )
-                    }.getOrDefault(envelope)
-                }
-                SearchOutcome(songs = envelope.items.take(MAX_SONG_RESULTS))
+                SearchOutcome(
+                    songs = envelope.items.take(SONG_PAGE_SIZE),
+                    total = envelope.total,
+                    hasMore = envelope.hasNextPage(page, SONG_PAGE_SIZE)
+                )
             }
-            SearchType.SINGER -> SearchOutcome(
-                singers = api.searchSingers(
-                    name = keyword, source = state.source, page = 1, limit = 30
-                ).items
+            SearchType.SINGER -> {
+                val envelope = api.searchSingers(
+                    name = keyword, source = state.source, page = page, limit = ARTIST_PAGE_SIZE
+                )
+                SearchOutcome(
+                    singers = envelope.items,
+                    total = envelope.total,
+                    hasMore = envelope.hasNextPage(page, ARTIST_PAGE_SIZE)
+                )
+            }
+            SearchType.ALBUM -> {
+                val envelope = api.searchAlbums(
+                    name = keyword, source = state.source, page = page, limit = ALBUM_PAGE_SIZE
+                )
+                SearchOutcome(
+                    albums = envelope.items,
+                    total = envelope.total,
+                    hasMore = envelope.hasNextPage(page, ALBUM_PAGE_SIZE)
+                )
+            }
+            SearchType.PLAYLIST -> {
+                val response = api.searchSongList(
+                    source = state.source, text = keyword, page = page
+                )
+                val items = response.list.orEmpty()
+                val limit = response.limit.takeIf { it > 0 } ?: PLAYLIST_PAGE_SIZE
+                val total = response.total.takeIf { it > 0 }
+                SearchOutcome(
+                    playlists = items,
+                    total = total,
+                    hasMore = if (total != null) page * limit < total else items.size >= limit
+                )
+            }
+        }
+    }
+
+    private fun SearchEnvelope<*>.hasNextPage(page: Int, fallbackLimit: Int): Boolean {
+        hasMore?.let { return it }
+        if (!isEnvelopeResponse) return items.isNotEmpty()
+        val serverPageSize = pageSize?.takeIf { it > 0 } ?: fallbackLimit
+        total?.let { return page * serverPageSize < it }
+        allPage?.let { return page < it }
+        return items.size >= serverPageSize
+    }
+
+    private fun isCurrentSearch(state: SearchUiState, keyword: String): Boolean {
+        val current = _uiState.value
+        return current.query.trim() == keyword &&
+            current.type == state.type &&
+            current.source == state.source
+    }
+
+    private fun SearchUiState.currentPage(): SearchPage<*> = when (type) {
+        SearchType.SONG -> songResults
+        SearchType.SINGER -> singerResults
+        SearchType.ALBUM -> albumResults
+        SearchType.PLAYLIST -> playlistResults
+    }
+
+    private fun SearchUiState.applyFirstPage(type: SearchType, outcome: SearchOutcome): SearchUiState =
+        when (type) {
+            SearchType.SONG -> copy(
+                songResults = SearchPage(
+                    items = outcome.songs.distinctBy { it.source to it.songId },
+                    page = 1,
+                    total = outcome.total,
+                    hasMore = outcome.hasMore && outcome.songs.isNotEmpty()
+                )
             )
-            SearchType.ALBUM -> SearchOutcome(
-                albums = api.searchAlbums(
-                    name = keyword, source = state.source, page = 1, limit = 30
-                ).items
+            SearchType.SINGER -> copy(
+                singerResults = SearchPage(
+                    items = outcome.singers.distinctBy { it.id ?: it.name },
+                    page = 1,
+                    total = outcome.total,
+                    hasMore = outcome.hasMore && outcome.singers.isNotEmpty()
+                )
             )
-            SearchType.PLAYLIST -> SearchOutcome(
-                playlists = api.searchSongList(
-                    source = state.source, text = keyword, page = state.playlistPage
-                ).list.orEmpty()
+            SearchType.ALBUM -> copy(
+                albumResults = SearchPage(
+                    items = outcome.albums.distinctBy { it.id ?: it.name },
+                    page = 1,
+                    total = outcome.total,
+                    hasMore = outcome.hasMore && outcome.albums.isNotEmpty()
+                )
+            )
+            SearchType.PLAYLIST -> copy(
+                playlistResults = SearchPage(
+                    items = outcome.playlists.distinctBy { it.id ?: it.name },
+                    page = 1,
+                    total = outcome.total,
+                    hasMore = outcome.hasMore && outcome.playlists.isNotEmpty()
+                )
             )
         }
+
+    private fun SearchUiState.appendPage(
+        type: SearchType,
+        outcome: SearchOutcome,
+        page: Int
+    ): SearchUiState = when (type) {
+        SearchType.SONG -> copy(
+            songResults = songResults.append(
+                page, outcome.songs, outcome.total, outcome.hasMore
+            ) { it.source to it.songId }
+        )
+        SearchType.SINGER -> copy(
+            singerResults = singerResults.append(
+                page, outcome.singers, outcome.total, outcome.hasMore
+            ) { it.id ?: it.name }
+        )
+        SearchType.ALBUM -> copy(
+            albumResults = albumResults.append(
+                page, outcome.albums, outcome.total, outcome.hasMore
+            ) { it.id ?: it.name }
+        )
+        SearchType.PLAYLIST -> copy(
+            playlistResults = playlistResults.append(
+                page, outcome.playlists, outcome.total, outcome.hasMore
+            ) { it.id ?: it.name }
+        )
     }
 
     private data class SearchOutcome(
         val songs: List<MusicInfo> = emptyList(),
         val singers: List<SearchArtistItem> = emptyList(),
         val albums: List<AlbumItem> = emptyList(),
-        val playlists: List<Playlist> = emptyList()
+        val playlists: List<Playlist> = emptyList(),
+        val total: Int? = null,
+        val hasMore: Boolean = false
     )
 
     fun clearSearch() {
         searchJob?.cancel()
+        loadMoreJob?.cancel()
+        loadMoreGeneration++
         tipJob?.cancel()
         _uiState.value = _uiState.value.copy(
-            query = "", tips = emptyList(), isSearching = false, hasSearched = false,
-            songResults = emptyList(), singerResults = emptyList(),
-            albumResults = emptyList(), error = null
+            query = "", tips = emptyList(), isSearching = false, isLoadingMore = false,
+            loadMoreError = null, hasSearched = false, error = null,
+            songResults = SearchPage(), singerResults = SearchPage(),
+            albumResults = SearchPage(), playlistResults = SearchPage()
         )
     }
 
@@ -297,8 +465,9 @@ class SearchViewModel @Inject constructor() : ViewModel() {
 
     companion object {
         private val REMOTE_PORTS = intArrayOf(18903, 18904, 18905, 18906)
-        // 与旧版「3 页 x 20 条」的结果量保持一致；新版后端不带 limit 时最多可回 4000 条，
-        // 全塞进电视列表会拖慢渲染，这里本地截断。
-        private const val MAX_SONG_RESULTS = 60
+        private const val SONG_PAGE_SIZE = 60
+        private const val ARTIST_PAGE_SIZE = 30
+        private const val ALBUM_PAGE_SIZE = 30
+        private const val PLAYLIST_PAGE_SIZE = 30
     }
 }
