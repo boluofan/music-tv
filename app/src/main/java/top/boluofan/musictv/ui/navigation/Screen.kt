@@ -19,9 +19,6 @@ sealed class Screen(val route: String, val label: String) {
 
     companion object {
         val all = listOf<Screen>(Home, Search, Discover, MvCenter, Settings)
-
-        fun visibleTabs(mvSupported: Boolean): List<Screen> =
-            if (mvSupported) all else all.filterNot { it == MvCenter }
     }
 }
 

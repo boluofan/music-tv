@@ -15,7 +15,6 @@ import kotlinx.coroutines.launch
 import top.boluofan.musictv.data.api.ApiClient
 import top.boluofan.musictv.data.storage.PreferencesDataStore
 import top.boluofan.musictv.ui.config.ConfigWebServer
-import top.boluofan.musictv.ui.mv.MvServerCompatibility
 import top.boluofan.musictv.domain.KeyMapping
 import top.boluofan.musictv.domain.MappingTarget
 import top.boluofan.musictv.domain.PlayerController
@@ -30,9 +29,6 @@ data class SettingsUiState(
     val themeMode: Int = 0,
     val themeColor: String = "indigo",
     val serverUrl: String = "",
-    val mvSupported: Boolean = false,
-    val mvServerVersion: String = "",
-    val mvChecking: Boolean = false,
     val audioQuality: String = "320k",
     val backgroundPlayback: Boolean = true,
     val autoResumeOnLaunch: Boolean = false,
@@ -84,16 +80,6 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             dataStore.serverUrl.collect { url ->
                 _uiState.value = _uiState.value.copy(serverUrl = url ?: "")
-            }
-        }
-        viewModelScope.launch {
-            dataStore.mvSupported.collect { supported ->
-                _uiState.update { it.copy(mvSupported = supported) }
-            }
-        }
-        viewModelScope.launch {
-            dataStore.mvServerVersion.collect { version ->
-                _uiState.update { it.copy(mvServerVersion = version) }
             }
         }
         viewModelScope.launch {
@@ -157,15 +143,6 @@ class SettingsViewModel @Inject constructor(
                     sfxEnabled = s.sfxEnabled
                 )
             }
-        }
-    }
-
-    fun checkMvSupport() {
-        if (_uiState.value.mvChecking) return
-        _uiState.update { it.copy(mvChecking = true) }
-        viewModelScope.launch {
-            MvServerCompatibility.refresh(dataStore, force = true)
-            _uiState.update { it.copy(mvChecking = false) }
         }
     }
 

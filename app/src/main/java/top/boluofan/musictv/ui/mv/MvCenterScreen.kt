@@ -40,7 +40,7 @@ import top.boluofan.musictv.ui.components.tvFocusable
 
 private val MV_SOURCE_OPTIONS = listOf("all", "wy", "kw", "tx")
 private val MV_AREA_OPTIONS = listOf("" to "全部", "内地" to "内地", "港台" to "港台", "欧美" to "欧美", "日本" to "日本", "韩国" to "韩国")
-private val MV_CHANNEL_OPTIONS = listOf("first" to "最新 MV", "toplist" to "MV 排行榜", "exclusive" to "独家 MV")
+private val MV_CHANNEL_OPTIONS = listOf("first" to "最新 MV", "toplist" to "MV 排行榜", "exclusive" to "网易出品")
 
 @Composable
 fun MvCenterScreen(

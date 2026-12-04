@@ -169,7 +169,6 @@ class AuthViewModel @Inject constructor(
         _error.value = null
 
         viewModelScope.launch {
-            dataStore.clearMvServerCapability()
             var lastError: Throwable? = null
             var attempts = 0
             for (candidate in candidateUrls(url)) {
@@ -214,7 +213,6 @@ class AuthViewModel @Inject constructor(
 
     fun logout() {
         viewModelScope.launch {
-            dataStore.clearMvServerCapability()
             authRepository.logout()
             allSongsCache.invalidate()
             _authState.value = AuthState.NotConfigured
@@ -224,7 +222,6 @@ class AuthViewModel @Inject constructor(
     /** 清除服务器配置与登录状态（设置页「清除配置」），回到配置服务器页 */
     fun resetToConfig() {
         viewModelScope.launch {
-            dataStore.clearMvServerCapability()
             authRepository.clearAllAuth()
             allSongsCache.invalidate()
             _serverUrl.value = ""

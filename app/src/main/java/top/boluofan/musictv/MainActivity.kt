@@ -62,8 +62,6 @@ import kotlinx.coroutines.launch
 import top.boluofan.musictv.data.storage.PreferencesDataStore
 import top.boluofan.musictv.data.api.ApiClient
 import top.boluofan.musictv.ui.mv.MvPlaybackActivity
-import top.boluofan.musictv.ui.mv.MvAvailabilityRepository
-import top.boluofan.musictv.ui.mv.MvServerCompatibility
 import top.boluofan.musictv.ui.mv.MvCenterScreen
 import top.boluofan.musictv.data.storage.ResumeSnapshotStore
 import top.boluofan.musictv.domain.KeyMappingManager
@@ -85,7 +83,6 @@ import top.boluofan.musictv.ui.home.HomeScreen
 import top.boluofan.musictv.ui.home.HomeViewModel
 import top.boluofan.musictv.ui.navigation.LocalPageScrollBridge
 import top.boluofan.musictv.ui.navigation.LocalMvPlaybackBridge
-import top.boluofan.musictv.ui.navigation.LocalMvFeatureEnabled
 import top.boluofan.musictv.ui.navigation.LocalPlayerBarBridge
 import top.boluofan.musictv.ui.navigation.LocalTabBarBridge
 import top.boluofan.musictv.ui.navigation.PageScrollBridge
@@ -287,20 +284,7 @@ fun TvApp(
     val updateViewModel: UpdateViewModel = hiltViewModel()
     val updateState by updateViewModel.uiState.collectAsStateWithLifecycle()
     val configUrl by authViewModel.configUrl.collectAsStateWithLifecycle()
-    val mvSupported by preferencesDataStore.mvSupported.collectAsStateWithLifecycle(initialValue = false)
-    LaunchedEffect(Unit) {
-        updateViewModel.autoCheckOnLaunch()
-        MvServerCompatibility.refresh(preferencesDataStore)
-    }
-    LaunchedEffect(mvSupported) {
-        MvAvailabilityRepository.setEnabled(mvSupported)
-    }
-    LaunchedEffect(mvSupported, currentScreen) {
-        if (!mvSupported && currentScreen == Screen.MvCenter) {
-            backStack.clear()
-            backStack.add(Screen.Home)
-        }
-    }
+    LaunchedEffect(Unit) { updateViewModel.autoCheckOnLaunch() }
 
     // 开机自动续播：登录完成即恢复上次队列与进度开始播放，悬浮播放器条随之出现；
     // 已有播放队列时跳过（后台播放存活的重启场景，或防止重复恢复）
@@ -370,7 +354,6 @@ fun TvApp(
         LocalTabBarBridge provides tabBarBridge,
         LocalPlayerBarBridge provides playerBarBridge,
         LocalPageScrollBridge provides pageScrollBridge,
-        LocalMvFeatureEnabled provides mvSupported,
         LocalMvPlaybackBridge provides { queue, startIndex ->
             scope.launch {
                 val playable = mutableListOf<Triple<String, String, String>>()
@@ -422,8 +405,7 @@ fun TvApp(
                             backStack.clear()
                             backStack.add(tab)
                         }
-                    },
-                    mvSupported = mvSupported
+                    }
                 )
             }
         ) { padding ->

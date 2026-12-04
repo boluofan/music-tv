@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.sp
 import top.boluofan.musictv.data.model.MusicInfo
 import top.boluofan.musictv.ui.navigation.LocalPlayerBarBridge
 import top.boluofan.musictv.ui.navigation.LocalMvPlaybackBridge
-import top.boluofan.musictv.ui.navigation.LocalMvFeatureEnabled
 import top.boluofan.musictv.ui.navigation.MvQueueEntry
 import kotlinx.coroutines.launch
 import top.boluofan.musictv.ui.mv.MvAvailabilityRepository
@@ -85,10 +84,9 @@ fun SongListItem(
     var mvFocused by remember { mutableStateOf(false) }
     var mvResult by remember(music.source, music.songId, music.mvId, music.hasMv) { mutableStateOf<top.boluofan.musictv.data.model.MvCheckResult?>(null) }
     val mvPlaybackBridge = LocalMvPlaybackBridge.current
-    val mvFeatureEnabled = LocalMvFeatureEnabled.current
     val mvQueueScope = rememberCoroutineScope()
-    LaunchedEffect(mvFeatureEnabled, music.source, music.songId, music.mvId, music.hasMv) {
-        mvResult = if (mvFeatureEnabled) MvAvailabilityRepository.check(music) else null
+    LaunchedEffect(music.source, music.songId, music.mvId, music.hasMv) {
+        mvResult = MvAvailabilityRepository.check(music)
     }
     val focusManager = LocalFocusManager.current
     val playerBridge = LocalPlayerBarBridge.current
@@ -188,7 +186,7 @@ fun SongListItem(
                 )
             }
         }
-        if (mvFeatureEnabled && mvResult?.hasMv == true && mvPlaybackBridge != null) {
+        if (mvResult?.hasMv == true && mvPlaybackBridge != null) {
             Box(
                 modifier = Modifier
                     .padding(end = 6.dp)

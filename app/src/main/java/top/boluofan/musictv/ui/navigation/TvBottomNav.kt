@@ -35,10 +35,9 @@ import top.boluofan.musictv.util.AppText
 fun TvBottomNav(
     currentScreen: Screen,
     onScreenSelected: (Screen) -> Unit,
-    modifier: Modifier = Modifier,
-    mvSupported: Boolean = true
+    modifier: Modifier = Modifier
 ) {
-    val tabs = Screen.visibleTabs(mvSupported)
+    val tabs = remember { listOf(Screen.Home, Screen.Search, Screen.Discover, Screen.MvCenter, Screen.Settings) }
     val bridge = LocalTabBarBridge.current
 
     Row(

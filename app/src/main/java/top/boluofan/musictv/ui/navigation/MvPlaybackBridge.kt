@@ -11,6 +11,3 @@ typealias MvPlaybackAction = (List<MvQueueEntry>, Int) -> Unit
 val LocalMvQueueSongs = staticCompositionLocalOf<List<MusicInfo>> { emptyList() }
 
 val LocalMvPlaybackBridge = staticCompositionLocalOf<MvPlaybackAction?> { null }
-
-/** MV 相关入口统一由 LXServer 版本能力检测控制。 */
-val LocalMvFeatureEnabled = androidx.compose.runtime.staticCompositionLocalOf { false }

@@ -7,7 +7,6 @@ import com.google.gson.GsonBuilder
 import okhttp3.Dns
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import okhttp3.Response
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
@@ -15,15 +14,12 @@ import retrofit2.converter.gson.GsonConverterFactory
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 object ApiClient {
     private var baseUrl: String = ""
     private var musicApi: LxMusicApi? = null
     private var userApi: LxUserApi? = null
     private var dataApi: LxDataApi? = null
-    private var httpClient: OkHttpClient? = null
 
     val authInterceptor = AuthInterceptor()
 
@@ -43,7 +39,6 @@ object ApiClient {
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .build()
-        httpClient = client
 
         fun retrofit(apiUrl: String, gson: Gson): Retrofit = Retrofit.Builder()
             .baseUrl(apiUrl)
@@ -68,19 +63,6 @@ object ApiClient {
     fun getUserApi(): LxUserApi = userApi ?: error("ApiClient 未初始化")
 
     fun getDataApi(): LxDataApi = dataApi ?: error("ApiClient 未初始化")
-
-    /** 从 LXServer 根路径的 js/config.js 读取版本号；旧版没有该配置时返回 null。 */
-    suspend fun getServerVersion(): String? = withContext(Dispatchers.IO) {
-        val root = baseUrl.takeIf { it.isNotBlank() } ?: return@withContext null
-        val client = httpClient ?: return@withContext null
-        val request = Request.Builder().url("$root/js/config.js").get().build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return@withContext null
-            val script = response.body?.string().orEmpty()
-            Regex("""["']?version["']?\s*:\s*["']([^"']+)["']""")
-                .find(script)?.groupValues?.getOrNull(1)
-        }
-    }
 
     /** 生成 LXServer MV 代理地址，作为直连失败时的兜底。 */
     fun getMvProxyUrl(upstreamUrl: String): String {

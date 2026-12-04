@@ -23,29 +23,19 @@ import top.boluofan.musictv.data.model.MvCheckResult
  * (up to LXServer's 60-song limit) instead of issuing one HTTP request per row.
  */
 object MvAvailabilityRepository {
-    @Volatile private var enabled: Boolean = false
-
-    fun setEnabled(value: Boolean) {
-        enabled = value
-    }
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     private val cache = mutableMapOf<String, MvCheckResult>()
     private val pending = linkedMapOf<String, Pair<MvCheckInput, CompletableDeferred<MvCheckResult?>>>()
     private var flushJob: Job? = null
 
-    suspend fun checkAll(songs: List<MusicInfo>): List<Pair<MusicInfo, MvCheckResult>> {
-        if (!enabled) return emptyList()
-        return coroutineScope {
+    suspend fun checkAll(songs: List<MusicInfo>): List<Pair<MusicInfo, MvCheckResult>> = coroutineScope {
         songs.map { music -> async { music to check(music) } }
             .awaitAll()
             .mapNotNull { (music, result) -> result?.takeIf { it.hasMv == true }?.let { music to it } }
-        }
     }
 
     suspend fun check(music: MusicInfo): MvCheckResult? {
-        if (!enabled) return null
         val source = music.source.orEmpty().lowercase()
         if (source !in setOf("wy", "tx", "kg", "kw", "mg")) return null
         val songmid = music.songId.trim().replace(Regex("^(wy|tx|kg|kw|mg)_", RegexOption.IGNORE_CASE), "")
