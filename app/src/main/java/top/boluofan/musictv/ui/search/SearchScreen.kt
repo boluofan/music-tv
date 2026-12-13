@@ -350,25 +350,28 @@ fun SearchScreen(
             when {
                 uiState.query.isBlank() -> {
                     if (uiState.hotTags.isNotEmpty()) {
-                        Text(
-                            text = "热门搜索",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(bottom = 12.dp)
-                        )
-                        // 热门搜索：自动换行多行排列（歌手推荐词有 45 个），可纵向滚动
-                        FlowRow(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            uiState.hotTags.forEach { tag ->
-                                TagChip(tag) {
-                                    viewModel.onQueryChanged(tag)
-                                    viewModel.search()
+                        Column(Modifier.fillMaxSize()) {
+                            Text(
+                                text = "热门搜索",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                                modifier = Modifier.padding(bottom = 12.dp)
+                            )
+                            // 热门搜索：自动换行多行排列（歌手推荐词有 45 个），可纵向滚动
+                            FlowRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .verticalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                uiState.hotTags.forEach { tag ->
+                                    TagChip(tag) {
+                                        viewModel.onQueryChanged(tag)
+                                        viewModel.search()
+                                    }
                                 }
                             }
                         }
@@ -415,56 +418,72 @@ fun SearchScreen(
                         Text("未找到匹配结果 ($countText)", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
                     }
                 }
-                else -> when (uiState.type) {
-                    SearchType.SONG -> SongResultList(
-                        songs = uiState.songResults.items,
-                        countText = resultCountText(uiState, uiState.songResults.items.size, "首"),
-                        listState = listState,
-                        isLoadingMore = uiState.isLoadingMore,
-                        hasMore = uiState.songResults.hasMore,
-                        loadMoreError = uiState.loadMoreError,
-                        onRetry = viewModel::loadMore,
-                        onSongClick = { onSongClick(uiState.songResults.items, it) },
-                        onAddToPlaylist = { music -> addToPlaylistViewModel.show(music) }
-                    )
-                    SearchType.SINGER -> SingerResultGrid(
-                        artists = uiState.singerResults.items,
-                        countText = resultCountText(uiState, uiState.singerResults.items.size, "位"),
-                        source = uiState.source,
-                        listState = listState,
-                        columnCount = cardColumnCount,
-                        isLoadingMore = uiState.isLoadingMore,
-                        hasMore = uiState.singerResults.hasMore,
-                        loadMoreError = uiState.loadMoreError,
-                        onRetry = viewModel::loadMore,
-                        restorer = restorer,
-                        onArtistClick = onArtistClick
-                    )
-                    SearchType.ALBUM -> AlbumResultGrid(
-                        albums = uiState.albumResults.items,
-                        countText = resultCountText(uiState, uiState.albumResults.items.size, "张"),
-                        source = uiState.source,
-                        listState = listState,
-                        columnCount = cardColumnCount,
-                        isLoadingMore = uiState.isLoadingMore,
-                        hasMore = uiState.albumResults.hasMore,
-                        loadMoreError = uiState.loadMoreError,
-                        onRetry = viewModel::loadMore,
-                        restorer = restorer,
-                        onAlbumClick = onAlbumClick
-                    )
-                    SearchType.PLAYLIST -> PlaylistResultGrid(
-                        playlists = uiState.playlistResults.items,
-                        countText = resultCountText(uiState, uiState.playlistResults.items.size, "个"),
-                        listState = listState,
-                        columnCount = cardColumnCount,
-                        isLoadingMore = uiState.isLoadingMore,
-                        hasMore = uiState.playlistResults.hasMore,
-                        loadMoreError = uiState.loadMoreError,
-                        onRetry = viewModel::loadMore,
-                        restorer = restorer,
-                        onPlaylistClick = onPlaylistClick
-                    )
+                else -> {
+                    val countText = when (uiState.type) {
+                        SearchType.SONG -> resultCountText(uiState, uiState.songResults.items.size, "首")
+                        SearchType.SINGER -> resultCountText(uiState, uiState.singerResults.items.size, "位")
+                        SearchType.ALBUM -> resultCountText(uiState, uiState.albumResults.items.size, "张")
+                        SearchType.PLAYLIST -> resultCountText(uiState, uiState.playlistResults.items.size, "个")
+                    }
+                    Column(Modifier.fillMaxSize()) {
+                        Text(
+                            text = countText,
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                        when (uiState.type) {
+                            SearchType.SONG -> SongResultList(
+                                songs = uiState.songResults.items,
+                                modifier = Modifier.weight(1f),
+                                listState = listState,
+                                isLoadingMore = uiState.isLoadingMore,
+                                hasMore = uiState.songResults.hasMore,
+                                loadMoreError = uiState.loadMoreError,
+                                onRetry = viewModel::loadMore,
+                                onSongClick = { onSongClick(uiState.songResults.items, it) },
+                                onAddToPlaylist = { music -> addToPlaylistViewModel.show(music) }
+                            )
+                            SearchType.SINGER -> SingerResultGrid(
+                                artists = uiState.singerResults.items,
+                                modifier = Modifier.weight(1f),
+                                source = uiState.source,
+                                listState = listState,
+                                columnCount = cardColumnCount,
+                                isLoadingMore = uiState.isLoadingMore,
+                                hasMore = uiState.singerResults.hasMore,
+                                loadMoreError = uiState.loadMoreError,
+                                onRetry = viewModel::loadMore,
+                                restorer = restorer,
+                                onArtistClick = onArtistClick
+                            )
+                            SearchType.ALBUM -> AlbumResultGrid(
+                                albums = uiState.albumResults.items,
+                                modifier = Modifier.weight(1f),
+                                source = uiState.source,
+                                listState = listState,
+                                columnCount = cardColumnCount,
+                                isLoadingMore = uiState.isLoadingMore,
+                                hasMore = uiState.albumResults.hasMore,
+                                loadMoreError = uiState.loadMoreError,
+                                onRetry = viewModel::loadMore,
+                                restorer = restorer,
+                                onAlbumClick = onAlbumClick
+                            )
+                            SearchType.PLAYLIST -> PlaylistResultGrid(
+                                playlists = uiState.playlistResults.items,
+                                modifier = Modifier.weight(1f),
+                                listState = listState,
+                                columnCount = cardColumnCount,
+                                isLoadingMore = uiState.isLoadingMore,
+                                hasMore = uiState.playlistResults.hasMore,
+                                loadMoreError = uiState.loadMoreError,
+                                onRetry = viewModel::loadMore,
+                                restorer = restorer,
+                                onPlaylistClick = onPlaylistClick
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -655,7 +674,7 @@ private fun resultCountText(uiState: SearchUiState, loaded: Int, unit: String): 
 @Composable
 private fun SongResultList(
     songs: List<MusicInfo>,
-    countText: String,
+    modifier: Modifier = Modifier,
     listState: androidx.compose.foundation.lazy.LazyListState,
     isLoadingMore: Boolean,
     hasMore: Boolean,
@@ -665,13 +684,8 @@ private fun SongResultList(
     onAddToPlaylist: (MusicInfo) -> Unit = {}
 ) {
     if (songs.isEmpty()) return
-    Text(
-        text = countText,
-        fontSize = 14.sp,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-        modifier = Modifier.padding(bottom = 8.dp)
-    )
     LazyColumn(
+        modifier = modifier,
         state = listState,
         verticalArrangement = Arrangement.spacedBy(4.dp),
         contentPadding = PaddingValues(vertical = 6.dp)
@@ -694,7 +708,7 @@ private fun SongResultList(
 @Composable
 private fun <T> CardResultRows(
     values: List<T>,
-    countText: String,
+    modifier: Modifier = Modifier,
     listState: androidx.compose.foundation.lazy.LazyListState,
     columnCount: Int,
     isLoadingMore: Boolean,
@@ -706,18 +720,11 @@ private fun <T> CardResultRows(
     if (values.isEmpty()) return
     val rows = remember(values, columnCount) { values.chunked(columnCount) }
     LazyColumn(
+        modifier = modifier,
         state = listState,
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(vertical = 6.dp)
     ) {
-        item {
-            Text(
-                text = countText,
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                modifier = Modifier.padding(top = 4.dp, bottom = 10.dp, start = 16.dp)
-            )
-        }
         items(rows) { row ->
             Row(Modifier.fillMaxWidth()) {
                 repeat(columnCount) { index ->
@@ -776,7 +783,7 @@ private fun SearchPaginationFooter(
 @Composable
 private fun SingerResultGrid(
     artists: List<SearchArtistItem>,
-    countText: String,
+    modifier: Modifier = Modifier,
     source: String,
     listState: androidx.compose.foundation.lazy.LazyListState,
     columnCount: Int,
@@ -789,7 +796,7 @@ private fun SingerResultGrid(
 ) {
     CardResultRows(
         values = artists,
-        countText = countText,
+        modifier = modifier,
         listState = listState,
         columnCount = columnCount,
         isLoadingMore = isLoadingMore,
@@ -814,7 +821,7 @@ private fun SingerResultGrid(
 @Composable
 private fun AlbumResultGrid(
     albums: List<AlbumItem>,
-    countText: String,
+    modifier: Modifier = Modifier,
     source: String,
     listState: androidx.compose.foundation.lazy.LazyListState,
     columnCount: Int,
@@ -827,7 +834,7 @@ private fun AlbumResultGrid(
 ) {
     CardResultRows(
         values = albums,
-        countText = countText,
+        modifier = modifier,
         listState = listState,
         columnCount = columnCount,
         isLoadingMore = isLoadingMore,
@@ -852,7 +859,7 @@ private fun AlbumResultGrid(
 @Composable
 private fun PlaylistResultGrid(
     playlists: List<Playlist>,
-    countText: String,
+    modifier: Modifier = Modifier,
     listState: androidx.compose.foundation.lazy.LazyListState,
     columnCount: Int,
     isLoadingMore: Boolean,
@@ -864,7 +871,7 @@ private fun PlaylistResultGrid(
 ) {
     CardResultRows(
         values = playlists,
-        countText = countText,
+        modifier = modifier,
         listState = listState,
         columnCount = columnCount,
         isLoadingMore = isLoadingMore,
